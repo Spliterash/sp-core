@@ -27,4 +27,6 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
+spCore { migrations { basePackages.add("ru.spliterash.core.example") } }
+
 tasks.withType<Test> { useJUnitPlatform() }

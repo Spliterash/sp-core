@@ -1,0 +1,78 @@
+{
+  "groups": [],
+  "properties": [
+    {
+      "name": "sp-core.audit.forbidden-entities",
+      "type": "java.util.List<java.lang.String>",
+      "description": "Entities that must never be audited (names or simple names); marking one with @Audited fails the startup.",
+      "defaultValue": [
+        "AccountItem",
+        "Match",
+        "AccountStat"
+      ]
+    },
+    {
+      "name": "sp-core.audit.rollback-max-entities",
+      "type": "java.lang.Integer",
+      "description": "The most entities one change-group rollback may touch.",
+      "defaultValue": 1000
+    },
+    {
+      "name": "sp-core.datasource.replica.url",
+      "type": "java.lang.String",
+      "description": "JDBC URL of the read replica; without it everything goes to the primary."
+    },
+    {
+      "name": "sp-core.datasource.replica.username",
+      "type": "java.lang.String",
+      "description": "User of the read replica."
+    },
+    {
+      "name": "sp-core.datasource.replica.password",
+      "type": "java.lang.String",
+      "description": "Password of the read replica."
+    },
+    {
+      "name": "sp-core.datasource.replica.sticky-window",
+      "type": "java.time.Duration",
+      "description": "How long reads of a user who has just written stay on the primary.",
+      "defaultValue": "5s"
+    },
+    {
+      "name": "sp-core.events.transport",
+      "type": "ru.spliterash.core.data.config.SpCoreProperties$Transport",
+      "description": "How committed-change notifications reach subscribers: this instance only, or all instances through Redis.",
+      "defaultValue": "LOCAL"
+    },
+    {
+      "name": "sp-core.events.channel-prefix",
+      "type": "java.lang.String",
+      "description": "Prefix of the Redis channel, <prefix>:<spring.application.name>:events.",
+      "defaultValue": "sp-core"
+    },
+    {
+      "name": "sp-core.events.subscriber-buffer",
+      "type": "java.lang.Integer",
+      "description": "Buffer of one slow subscriber; the oldest events are dropped beyond it.",
+      "defaultValue": 1024
+    },
+    {
+      "name": "sp-core.events.max-message-bytes",
+      "type": "java.lang.Integer",
+      "description": "The largest Redis message; bigger ones are a programming error.",
+      "defaultValue": 65536
+    },
+    {
+      "name": "sp-core.concurrency.lock-timeout",
+      "type": "java.time.Duration",
+      "description": "How long a pessimistic lock may be waited for.",
+      "defaultValue": "5s"
+    },
+    {
+      "name": "sp-core.test.outbox-manual",
+      "type": "java.lang.Boolean",
+      "description": "Tests only (sp-core-test): pause the background outbox scheduler so that only OutboxDrain.runDue() executes tasks.",
+      "defaultValue": false
+    }
+  ]
+}

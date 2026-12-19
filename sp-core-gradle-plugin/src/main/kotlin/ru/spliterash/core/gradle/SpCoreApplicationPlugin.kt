@@ -3,7 +3,14 @@ package ru.spliterash.core.gradle
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.artifacts.result.ResolvedArtifactResult
+import org.gradle.api.tasks.SourceSet
 import org.gradle.api.tasks.SourceSetContainer
+import org.gradle.api.tasks.TaskProvider
+import ru.spliterash.core.gradle.migration.SpCoreExtension
+import ru.spliterash.core.gradle.migration.SpCoreGenerateMigrationTask
+import ru.spliterash.core.gradle.migration.SpCoreMigrationTask
+import ru.spliterash.core.gradle.migration.SpCoreMigrationsExtension
+import ru.spliterash.core.gradle.migration.SpCoreVerifyMigrationsTask
 
 /**
  * `io.github.spliterash.spcore.application`: the module plugin plus the schema pipeline.
@@ -54,7 +61,35 @@ class SpCoreApplicationPlugin : Plugin<Project> {
             task.committed.fileProvider(provider { schemaFile.asFile.takeIf { it.isFile } })
         }
         tasks.named("check") { it.dependsOn(verify) }
+        registerMigrations(main)
         Unit
+    }
+
+    private fun Project.registerMigrations(main: SourceSet) {
+        val migrations = extensions.create("spCoreMigrationsDefaults", SpCoreMigrationsExtension::class.java)
+        extensions.create("spCore", SpCoreExtension::class.java, migrations)
+        migrations.directory.convention(layout.projectDirectory.dir("src/main/resources/db/migration"))
+        migrations.planArguments.convention(emptyList())
+        migrations.postgresImage.convention("postgres:17-alpine")
+        val runtime = configurations.getByName("runtimeClasspath")
+        fun <T : SpCoreMigrationTask> TaskProvider<T>.wire(description: String) = configure { task ->
+            task.group = GROUP
+            task.description = description
+            task.applicationClasspath.from(main.output, runtime)
+            task.basePackages.set(migrations.basePackages)
+            task.directory.set(migrations.directory)
+            task.migrationFiles.from(migrations.directory.map { it.asFileTree })
+            task.pgSchemaDiffBinary.set(migrations.pgSchemaDiffBinary)
+            task.planArguments.set(migrations.planArguments)
+            task.postgresImage.set(migrations.postgresImage)
+        }
+        tasks.register("spCoreGenerateMigration", SpCoreGenerateMigrationTask::class.java).wire("Writes the next Flyway migration from the difference between migrations and the entity model.")
+        val verify = tasks.register("spCoreVerifyMigrations", SpCoreVerifyMigrationsTask::class.java).also {
+            it.wire("Fails when the migrations do not produce the entity model.")
+            // An application that has not set up migrations (no basePackages) is not checked.
+            it.configure { task -> task.onlyIf("spCore.migrations.basePackages is configured") { task.basePackages.get().isNotEmpty() } }
+        }
+        tasks.named("check") { it.dependsOn(verify) }
     }
 
     private companion object {

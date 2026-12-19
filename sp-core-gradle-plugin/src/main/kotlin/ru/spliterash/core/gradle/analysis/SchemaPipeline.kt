@@ -8,6 +8,11 @@ internal object SchemaPipeline {
         val indexProblems = IndexCheck.check(scope, version)
         if (indexProblems.isNotEmpty()) throw SpCoreAnalysisException(indexProblems.joinToString("\n"))
 
+        val rawQueries = RawQueryRule.check(scope)
+        if (rawQueries.isNotEmpty()) {
+            throw SpCoreAnalysisException(rawQueries.joinToString("\n") { "${it.location}: ${it.message}" })
+        }
+
         val analysis = CallGraphAnalyzer(scope.index).analyze(EntryPoints.find(scope.index))
         val errors = ErrorRegistry.build(analysis.operations, scope.index)
         val schema = SchemaAssembler.assemble(scope.fragments, analysis.operations, errors)

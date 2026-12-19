@@ -11,4 +11,6 @@ dependencies {
     api(project(":sp-core-security"))
     api(libs.spring.boot.starter.graphql)
     api(libs.spring.boot.starter.websocket)
+
+    testImplementation(libs.spring.boot.starter.test)
 }

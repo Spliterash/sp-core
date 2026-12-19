@@ -18,6 +18,11 @@ vanniktech-publish = "0.37.0"
 plugin-publish = "2.2.1"
 # Read by tests through the spcore.postgres.image system property.
 postgres-image = "postgres:17-alpine"
+# The plugin build has no Spring Boot BOM: these are the versions the BOM of the Boot above manages.
+testcontainers = "2.0.5"
+flyway = "12.11.0"
+postgresql-driver = "42.7.15"
+lettuce = "7.8.0.RELEASE"
 
 [libraries]
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
@@ -37,6 +42,10 @@ spring-boot-starter-test = { module = "org.springframework.boot:spring-boot-star
 spring-boot-testcontainers = { module = "org.springframework.boot:spring-boot-testcontainers" }
 micrometer-registry-prometheus = { module = "io.micrometer:micrometer-registry-prometheus" }
 hibernate-envers = { module = "org.hibernate.orm:hibernate-envers" }
+spring-boot-starter-flyway = { module = "org.springframework.boot:spring-boot-starter-flyway" }
+spring-boot-starter-data-redis = { module = "org.springframework.boot:spring-boot-starter-data-redis" }
+micrometer-core = { module = "io.micrometer:micrometer-core" }
+reactor-core = { module = "io.projectreactor:reactor-core" }
 flyway-core = { module = "org.flywaydb:flyway-core" }
 flyway-postgresql = { module = "org.flywaydb:flyway-database-postgresql" }
 postgresql = { module = "org.postgresql:postgresql" }
@@ -45,6 +54,10 @@ jackson-module-kotlin = { module = "tools.jackson.module:jackson-module-kotlin" 
 jackson2-databind = { module = "com.fasterxml.jackson.core:jackson-databind" }
 testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql" }
 testcontainers-junit = { module = "org.testcontainers:testcontainers-junit-jupiter" }
+tools-testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql", version.ref = "testcontainers" }
+tools-flyway-core = { module = "org.flywaydb:flyway-core", version.ref = "flyway" }
+tools-flyway-postgresql = { module = "org.flywaydb:flyway-database-postgresql", version.ref = "flyway" }
+tools-postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql-driver" }
 db-scheduler = { module = "com.github.kagkarlsson:db-scheduler-spring-boot-4-starter", version.ref = "db-scheduler" }
 yavi = { module = "am.ik.yavi:yavi", version.ref = "yavi" }
 

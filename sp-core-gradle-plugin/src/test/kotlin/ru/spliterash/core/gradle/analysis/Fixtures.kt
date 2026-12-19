@@ -21,6 +21,22 @@ private val SPRING_STUBS = listOf("""
 """.trimIndent(), """
     package org.springframework.context
     interface ApplicationEventPublisher { fun publishEvent(event: Any) }
+""".trimIndent(), """
+    package jakarta.persistence.criteria
+    interface CriteriaQuery<T>
+""".trimIndent(), """
+    package jakarta.persistence
+    interface Query
+    interface TypedQuery<T> : Query
+    interface EntityManager {
+        fun createQuery(query: String): Query
+        fun <T> createQuery(query: String, type: Class<T>): TypedQuery<T>
+        fun <T> createQuery(query: jakarta.persistence.criteria.CriteriaQuery<T>): TypedQuery<T>
+        fun createNativeQuery(query: String): Query
+    }
+""".trimIndent(), """
+    package org.springframework.data.jpa.repository
+    annotation class Query(val value: String = "")
 """.trimIndent())
 
 internal object Fixtures {

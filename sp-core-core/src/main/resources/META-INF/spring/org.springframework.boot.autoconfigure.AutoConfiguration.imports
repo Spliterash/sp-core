@@ -1,1 +1,8 @@
 ru.spliterash.core.json.SpCoreJsonAutoConfiguration
+ru.spliterash.core.data.config.SpCoreClockAutoConfiguration
+ru.spliterash.core.data.config.SpCoreDataAutoConfiguration
+ru.spliterash.core.data.config.SpCoreConcurrencyAutoConfiguration
+ru.spliterash.core.data.config.SpCoreReadAutoConfiguration
+ru.spliterash.core.data.config.SpCoreOutboxAutoConfiguration
+ru.spliterash.core.data.config.SpCoreEventsAutoConfiguration
+ru.spliterash.core.data.config.SpCoreAuditAutoConfiguration

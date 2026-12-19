@@ -41,6 +41,11 @@ dependencies {
     implementation(libs.kotlin.allopen)
     implementation(libs.kotlin.noarg)
     implementation(libs.ksp.gradle.plugin)
+    // Migration tasks run PostgreSQL and pg-schema-diff in Docker and apply migrations with Flyway.
+    implementation(libs.tools.testcontainers.postgresql)
+    implementation(libs.tools.flyway.core)
+    implementation(libs.tools.flyway.postgresql)
+    implementation(libs.tools.postgresql)
 
     testImplementation(libs.kctfork.core)
     testImplementation(gradleTestKit())
