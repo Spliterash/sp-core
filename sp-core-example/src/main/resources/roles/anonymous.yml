@@ -1,0 +1,10 @@
+role: anonymous
+grants:
+  Product:
+    read: true
+    list: true
+  ProductCategory:
+    read: position >= 0
+    list: true
+    relations:
+      products: true

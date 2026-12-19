@@ -2,7 +2,7 @@ package ru.spliterash.core.gradle.analysis
 
 /** Writes `META-INF/sp-core/manifest.json` in a canonical form: fixed key order, sorted lists, no whitespace. */
 internal object ManifestWriter {
-    fun write(version: String, operations: List<OperationErrors>, errors: Map<String, ErrorInfo>, model: ApiModel = ApiModel.EMPTY): String = buildString {
+    fun write(version: String, operations: List<OperationErrors>, errors: Map<String, ErrorInfo>, model: ApiModel = ApiModel.EMPTY, policyJson: String? = null): String = buildString {
         append("{\"format\":1,\"spCoreVersion\":").append(quote(version)).append(",\"operations\":[")
         operations.sortedWith(compareBy({ it.entry.kind }, { it.entry.field ?: "" }, { it.entry.method.key })).forEachIndexed { i, op ->
             if (i > 0) append(',')
@@ -19,6 +19,7 @@ internal object ManifestWriter {
         }
         append("]")
         if (!model.isEmpty) appendModel(model)
+        if (policyJson != null) append(",\"policy\":").append(policyJson)
         append("}\n")
     }
 
@@ -29,7 +30,7 @@ internal object ManifestWriter {
         }
         list("entities", model.entities.sortedBy { it.name }) { e ->
             "{\"name\":" + quote(e.name) + ",\"className\":" + quote(e.className) + ",\"plural\":" + quote(e.plural) + ",\"table\":" + quote(e.table) +
-                ",\"mutations\":" + strings(e.mutations.sorted()) + ",\"bulk\":" + e.bulk + ",\"searchable\":" + strings(e.searchable) + "}"
+                ",\"mutations\":" + strings(e.mutations.sorted()) + ",\"bulk\":" + e.bulk + ",\"searchable\":" + strings(e.searchable) + ",\"audited\":" + e.audited + "}"
         }
         val constraints = model.entities.sortedBy { it.name }.flatMap { e -> e.constraints.sortedBy { it.name }.map { e to it } }
         list("constraints", constraints) { (e, c) ->

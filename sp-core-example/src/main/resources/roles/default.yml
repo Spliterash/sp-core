@@ -1,0 +1,25 @@
+role: default
+extends: [anonymous]
+grants:
+  Account:
+    read: true
+    list: true
+    update: id == $currentAccountId
+    relations:
+      ownSettings: true
+      banRecords: true
+    fields:
+      mail:
+        read: id == $currentAccountId
+        write: id == $currentAccountId
+  AccountSetting:
+    list: true
+    read: account.id == $currentAccountId
+    create: account.id == $currentAccountId
+    update: account.id == $currentAccountId
+    delete: account.id == $currentAccountId
+    subscriptions:
+      accountSettingChanged: true
+  AccountBan:
+    list: true
+    read: account.id == $currentAccountId and active == true

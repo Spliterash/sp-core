@@ -1,3 +1,177 @@
+type Account implements Entity {
+  availablePermissions(filter: [AccountPermission!]): [AccountPermission!]!
+  banRecords(after: String, before: String, filter: AccountBanFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [AccountBanOrder!]): AccountBanConnection
+  createdAt: Instant!
+  id: ID!
+  mail: String @input(required : false) @restricted
+  nickname: String! @input(required : true)
+  ownSettings(after: String, before: String, filter: AccountSettingFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [AccountSettingOrder!]): AccountSettingConnection
+  updatedAt: Instant!
+  version: Int!
+}
+
+type AccountBan implements Entity {
+  account: Account @input(required : true)
+  active: Boolean! @input(required : false)
+  anticheatLog: String @restricted
+  availablePermissions(filter: [AccountBanPermission!]): [AccountBanPermission!]!
+  createdAt: Instant!
+  id: ID!
+  reason: String! @input(required : true)
+  staffReason: String @input(required : false) @restricted
+  updatedAt: Instant!
+  version: Int!
+}
+
+type AccountBanConnection {
+  edges: [AccountBanEdge!]!
+  nodes: [AccountBan!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type AccountBanEdge {
+  cursor: String!
+  node: AccountBan!
+}
+
+input AccountBanFilter {
+  account: AccountFilter
+  active: BooleanFilter
+  and: [AccountBanFilter!]
+  anticheatLog: StringFilter
+  createdAt: InstantFilter
+  id: IdFilter
+  not: AccountBanFilter
+  or: [AccountBanFilter!]
+  reason: StringFilter
+  staffReason: StringFilter
+  updatedAt: InstantFilter
+  version: IntFilter
+}
+
+input AccountBanOrder @oneOf {
+  account: AccountOrder
+  active: SortDirection
+  anticheatLog: SortDirection
+  createdAt: SortDirection
+  id: SortDirection
+  reason: SortDirection
+  staffReason: SortDirection
+  updatedAt: SortDirection
+  version: SortDirection
+}
+
+enum AccountBanPermission {
+  CREATE
+  DELETE
+  FIELDS_ANTICHEAT_LOG_READ
+  FIELDS_STAFF_REASON_READ
+  FIELDS_STAFF_REASON_WRITE
+  LIST
+  READ
+  UPDATE
+}
+
+type AccountConnection {
+  edges: [AccountEdge!]!
+  nodes: [Account!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type AccountEdge {
+  cursor: String!
+  node: Account!
+}
+
+input AccountFilter {
+  and: [AccountFilter!]
+  createdAt: InstantFilter
+  id: IdFilter
+  mail: StringFilter
+  nickname: StringFilter
+  not: AccountFilter
+  or: [AccountFilter!]
+  updatedAt: InstantFilter
+  version: IntFilter
+}
+
+input AccountOrder @oneOf {
+  createdAt: SortDirection
+  id: SortDirection
+  mail: SortDirection
+  nickname: SortDirection
+  updatedAt: SortDirection
+  version: SortDirection
+}
+
+enum AccountPermission {
+  CREATE
+  FIELDS_MAIL_READ
+  FIELDS_MAIL_WRITE
+  LIST
+  READ
+  RELATIONS_BAN_RECORDS
+  RELATIONS_OWN_SETTINGS
+  UPDATE
+}
+
+type AccountSetting implements Entity {
+  account: Account @input(required : true)
+  availablePermissions(filter: [AccountSettingPermission!]): [AccountSettingPermission!]!
+  createdAt: Instant!
+  id: ID!
+  name: String! @input(required : true)
+  updatedAt: Instant!
+  value: String @input(required : false)
+  version: Int!
+}
+
+type AccountSettingConnection {
+  edges: [AccountSettingEdge!]!
+  nodes: [AccountSetting!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type AccountSettingEdge {
+  cursor: String!
+  node: AccountSetting!
+}
+
+input AccountSettingFilter {
+  account: AccountFilter
+  and: [AccountSettingFilter!]
+  createdAt: InstantFilter
+  id: IdFilter
+  name: StringFilter
+  not: AccountSettingFilter
+  or: [AccountSettingFilter!]
+  updatedAt: InstantFilter
+  value: StringFilter
+  version: IntFilter
+}
+
+input AccountSettingOrder @oneOf {
+  account: AccountOrder
+  createdAt: SortDirection
+  id: SortDirection
+  name: SortDirection
+  updatedAt: SortDirection
+  value: SortDirection
+  version: SortDirection
+}
+
+enum AccountSettingPermission {
+  CREATE
+  DELETE
+  LIST
+  READ
+  SUBSCRIPTIONS_ACCOUNT_SETTING_CHANGED
+  UPDATE
+}
+
 interface ApiError {
   code: String!
   message: String!
@@ -51,6 +225,30 @@ interface CommonError implements ApiError {
   message: String!
 }
 
+input CreateAccountBanInput {
+  accountId: ID! @ref(type : "Account")
+  active: Boolean
+  reason: String!
+  staffReason: String @restricted
+}
+
+union CreateAccountBanResult = AccountBan | ValidationFailed
+
+input CreateAccountInput {
+  mail: String @restricted
+  nickname: String!
+}
+
+union CreateAccountResult = Account | ValidationFailed
+
+input CreateAccountSettingInput {
+  accountId: ID! @ref(type : "Account")
+  name: String!
+  value: String
+}
+
+union CreateAccountSettingResult = AccountSetting | ValidationFailed
+
 input CreateProductCategoryInput {
   name: String!
   position: Int
@@ -79,6 +277,10 @@ input CreateWalletInput {
 }
 
 union CreateWalletResult = Wallet | ValidationFailed
+
+union DeleteAccountBanResult = Deleted | NotFound | VersionConflict
+
+union DeleteAccountSettingResult = Deleted | NotFound | VersionConflict
 
 union DeleteProductCategoryResult = Deleted | HasReferences | NotFound | VersionConflict
 
@@ -123,6 +325,9 @@ interface Entity {
 }
 
 enum EntityType {
+  Account
+  AccountBan
+  AccountSetting
   Product
   ProductCategory
   RewardPack
@@ -143,6 +348,11 @@ input FloatFilter {
 input FloatRange {
   from: Float!
   to: Float!
+}
+
+type GrantedPermission {
+  conditional: Boolean!
+  key: String!
 }
 
 type HasReferences implements ApiError & CommonError {
@@ -210,20 +420,34 @@ input LongRange {
   to: Long!
 }
 
+type Me {
+  id: ID
+  permissions: [GrantedPermission!]!
+  roles: [String!]!
+}
+
 type Mutation {
   bulkUpdateProduct(input: UpdateProductInput!, items: [BulkItemInput!]!): BulkUpdateProductResult!
   bulkUpdateProductCategory(input: UpdateProductCategoryInput!, items: [BulkItemInput!]!): BulkUpdateProductCategoryResult!
   cancelScheduledOperation(expectedVersion: Int!, id: ID!): CancelScheduledOperationResult!
   chargeWallet(amount: Int!, walletId: ID!): ChargeWalletResult!
+  createAccount(input: CreateAccountInput!): CreateAccountResult!
+  createAccountBan(input: CreateAccountBanInput!): CreateAccountBanResult!
+  createAccountSetting(input: CreateAccountSettingInput!): CreateAccountSettingResult!
   createProduct(input: CreateProductInput!): CreateProductResult!
   createProductCategory(input: CreateProductCategoryInput!): CreateProductCategoryResult!
   createRewardPack(input: CreateRewardPackInput!): CreateRewardPackResult!
   createWallet(input: CreateWalletInput!): CreateWalletResult!
+  deleteAccountBan(expectedVersion: Int!, id: ID!): DeleteAccountBanResult!
+  deleteAccountSetting(expectedVersion: Int!, id: ID!): DeleteAccountSettingResult!
   deleteProduct(expectedVersion: Int!, id: ID!): DeleteProductResult!
   deleteProductCategory(expectedVersion: Int!, id: ID!): DeleteProductCategoryResult!
   deleteRewardPack(expectedVersion: Int!, id: ID!): DeleteRewardPackResult!
   discountProduct(expectedVersion: Int, id: ID!, percent: Int!): DiscountProductResult!
   scheduleOperation(document: String!, runAt: Instant!, variables: String): ScheduleOperationResult!
+  updateAccount(expectedVersion: Int!, id: ID!, input: UpdateAccountInput!): UpdateAccountResult!
+  updateAccountBan(expectedVersion: Int!, id: ID!, input: UpdateAccountBanInput!): UpdateAccountBanResult!
+  updateAccountSetting(expectedVersion: Int!, id: ID!, input: UpdateAccountSettingInput!): UpdateAccountSettingResult!
   updateProduct(expectedVersion: Int!, id: ID!, input: UpdateProductInput!): UpdateProductResult!
   updateProductCategory(expectedVersion: Int!, id: ID!, input: UpdateProductCategoryInput!): UpdateProductCategoryResult!
   updateRewardPack(expectedVersion: Int!, id: ID!, input: UpdateRewardPackInput!): UpdateRewardPackResult!
@@ -258,6 +482,7 @@ type PageInfo {
 }
 
 type Product implements Entity @searchable(fields : ["title"]) {
+  availablePermissions(filter: [ProductPermission!]): [ProductPermission!]!
   category: ProductCategory @input(required : true)
   createdAt: Instant!
   id: ID!
@@ -274,11 +499,13 @@ type ProductBulkUpdated {
 }
 
 type ProductCategory implements Entity @searchable(fields : ["name"]) {
+  availablePermissions(filter: [ProductCategoryPermission!]): [ProductCategoryPermission!]!
   createdAt: Instant!
+  history(limit: Int, offset: Int): [ProductCategoryHistoryEntry!]!
   id: ID!
   name: String! @input(required : true)
   position: Int! @input(required : false)
-  products(after: String, before: String, filter: ProductFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [ProductOrder!]): ProductConnection!
+  products(after: String, before: String, filter: ProductFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [ProductOrder!]): ProductConnection
   updatedAt: Instant!
   version: Int!
 }
@@ -311,6 +538,17 @@ input ProductCategoryFilter {
   version: IntFilter
 }
 
+type ProductCategoryHistoryEntry {
+  authorId: ID
+  changedFields: [String!]!
+  kind: RevisionKind!
+  occurredAt: Instant!
+  requestId: String
+  revision: Long!
+  snapshot: ProductCategory!
+  version: Int
+}
+
 input ProductCategoryOrder @oneOf {
   createdAt: SortDirection
   id: SortDirection
@@ -318,6 +556,16 @@ input ProductCategoryOrder @oneOf {
   position: SortDirection
   updatedAt: SortDirection
   version: SortDirection
+}
+
+enum ProductCategoryPermission {
+  CREATE
+  DELETE
+  HISTORY
+  LIST
+  READ
+  RELATIONS_PRODUCTS
+  UPDATE
 }
 
 type ProductConnection {
@@ -364,7 +612,25 @@ input ProductOrder @oneOf {
   version: SortDirection
 }
 
+enum ProductPermission {
+  ACTIONS_DISCOUNT
+  CREATE
+  DELETE
+  LIST
+  READ
+  UPDATE
+}
+
 type Query {
+  account(id: ID!): Account
+  accountBan(id: ID!): AccountBan
+  accountBanRecords(accountId: ID!, after: String, before: String, filter: AccountBanFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [AccountBanOrder!]): AccountBanConnection!
+  accountBans(after: String, before: String, filter: AccountBanFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [AccountBanOrder!]): AccountBanConnection!
+  accountOwnSettings(accountId: ID!, after: String, before: String, filter: AccountSettingFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [AccountSettingOrder!]): AccountSettingConnection!
+  accountSetting(id: ID!): AccountSetting
+  accountSettings(after: String, before: String, filter: AccountSettingFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [AccountSettingOrder!]): AccountSettingConnection!
+  accounts(after: String, before: String, filter: AccountFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [AccountOrder!]): AccountConnection!
+  me: Me!
   product(id: ID!): Product
   productCategories(after: String, before: String, filter: ProductCategoryFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [ProductCategoryOrder!]): ProductCategoryConnection!
   productCategory(id: ID!): ProductCategory
@@ -386,7 +652,14 @@ type ReferenceGroup {
   type: String!
 }
 
+enum RevisionKind {
+  CREATED
+  DELETED
+  UPDATED
+}
+
 type RewardPack implements Entity {
+  availablePermissions(filter: [RewardPackPermission!]): [RewardPackPermission!]!
   content: [ProductContent!]! @input(required : true)
   createdAt: Instant!
   id: ID!
@@ -424,6 +697,14 @@ input RewardPackOrder @oneOf {
   name: SortDirection
   updatedAt: SortDirection
   version: SortDirection
+}
+
+enum RewardPackPermission {
+  CREATE
+  DELETE
+  LIST
+  READ
+  UPDATE
 }
 
 union ScheduleOperationResult = ScheduledOperation | ValidationFailed
@@ -486,6 +767,34 @@ input StringRange {
   to: String!
 }
 
+type Subscription {
+  accountSettingChanged: AccountSetting!
+}
+
+input UpdateAccountBanInput {
+  accountId: ID @ref(type : "Account")
+  active: Boolean
+  reason: String
+  staffReason: String @restricted
+}
+
+union UpdateAccountBanResult = AccountBan | NotFound | ValidationFailed | VersionConflict
+
+input UpdateAccountInput {
+  mail: String @restricted
+  nickname: String
+}
+
+union UpdateAccountResult = Account | NotFound | ValidationFailed | VersionConflict
+
+input UpdateAccountSettingInput {
+  accountId: ID @ref(type : "Account")
+  name: String
+  value: String
+}
+
+union UpdateAccountSettingResult = AccountSetting | NotFound | ValidationFailed | VersionConflict
+
 input UpdateProductCategoryInput {
   name: String
   position: Int
@@ -529,6 +838,7 @@ type Violation {
 }
 
 type Wallet implements Entity {
+  availablePermissions(filter: [WalletPermission!]): [WalletPermission!]!
   balance: Int! @input(required : false)
   createdAt: Instant!
   id: ID!
@@ -573,6 +883,13 @@ input WalletOrder @oneOf {
   version: SortDirection
 }
 
+enum WalletPermission {
+  ACTIONS_ZEROING
+  CREATE
+  LIST
+  READ
+}
+
 type WalletSettings {
   currency: String!
   title: String!
@@ -584,6 +901,6 @@ directive @input(required: Boolean) on FIELD_DEFINITION
 
 directive @ref(type: String!) on ARGUMENT_DEFINITION | INPUT_FIELD_DEFINITION
 
-directive @restricted on FIELD_DEFINITION
+directive @restricted on FIELD_DEFINITION | INPUT_FIELD_DEFINITION
 
 directive @searchable(fields: [String!]!) on OBJECT

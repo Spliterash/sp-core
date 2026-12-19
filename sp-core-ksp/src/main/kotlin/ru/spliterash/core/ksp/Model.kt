@@ -70,7 +70,12 @@ data class EntityModel(
     val hooks: String?,
     /** Whether the module knows an entity that points to this one (foreign key or JSON reference). */
     val referenced: Boolean,
+    /** Marked `@Audited` (Envers): the entity has a history and so the `history` permission. */
+    val audited: Boolean = false,
 )
+
+/** A root query or subscription declared with `@ApiQuery` / `@ApiSubscription`. */
+data class NamedRootModel(val entity: String, val name: String)
 
 data class ErrorModel(val fqn: String, val type: String, val category: String, val fields: List<FieldModel>)
 
@@ -88,6 +93,8 @@ data class ModuleModel(
     val references: List<ReferenceModel>,
     val dispatchers: List<DispatcherModel>,
     val filterOperations: List<FilterOperationModel> = emptyList(),
+    val queries: List<NamedRootModel> = emptyList(),
+    val subscriptions: List<NamedRootModel> = emptyList(),
 )
 
 data class DispatcherModel(val root: String, val handler: String, val subtypes: List<String>)

@@ -25,7 +25,7 @@ class ReferenceGroups(
     fun find(typeName: String, id: UUID, jsonOnly: Boolean = false, idLimit: Int = ID_LIMIT): List<ReferenceGroup> =
         registry().manifest.references.filter { it.target == typeName && (!jsonOnly || it.kind == "JSON") }.mapNotNull { ref ->
             val type = ownerClass(ref.owner) ?: return@mapNotNull null
-            val unconditional = policy.read(ref.owner) == AccessPolicy.Access.Unconditional
+            val unconditional = policy.isUnconditional(Perms.read(ref.owner))
             val count = count(type, ref, id)
             if (count == 0L) null else ReferenceGroup(ref.owner, ref.field, count.toInt(), if (unconditional) ids(type, ref, id, idLimit) else null)
         }

@@ -34,12 +34,12 @@ import ru.spliterash.core.graphql.api.JsonDescriptor
 import ru.spliterash.core.graphql.api.PolyDescriptor
 import ru.spliterash.core.graphql.query.FilterOperation
 import ru.spliterash.core.graphql.query.QueryEngine
-import ru.spliterash.core.security.policy.SpCoreAccessAutoConfiguration
+import ru.spliterash.core.security.config.SpCoreSecurityAutoConfiguration
 import ru.spliterash.core.security.policy.AccessPolicy
 import java.util.ServiceLoader
 
 /** The API of an application that applied the sp-core plugin: it starts only when the plugin wrote the manifest. */
-@AutoConfiguration(after = [HibernateJpaAutoConfiguration::class, SpCoreConcurrencyAutoConfiguration::class, SpCoreAccessAutoConfiguration::class, ru.spliterash.core.data.config.SpCoreOutboxAutoConfiguration::class], before = [GraphQlAutoConfiguration::class])
+@AutoConfiguration(after = [HibernateJpaAutoConfiguration::class, SpCoreConcurrencyAutoConfiguration::class, SpCoreSecurityAutoConfiguration::class, ru.spliterash.core.data.config.SpCoreOutboxAutoConfiguration::class], before = [GraphQlAutoConfiguration::class])
 @ConditionalOnBean(EntityManagerFactory::class)
 @ConditionalOnResource(resources = ["classpath:META-INF/sp-core/manifest.json"])
 @EnableConfigurationProperties(ApiProperties::class)
@@ -74,8 +74,16 @@ class SpCoreApiAutoConfiguration {
         ApiErrorMapper({ registry.getObject() }, reads, entityManager, ServiceLoader.load(ErrorFields::class.java).toList())
 
     @Bean
-    fun spCoreQueryEngine(entityManager: EntityManager, registry: ObjectProvider<ApiRegistry>, properties: ApiProperties, reads: ReadTransactions, operations: ObjectProvider<FilterOperation>) =
-        QueryEngine(entityManager, { registry.getObject() }, properties, reads, operations.orderedStream().toList())
+    fun spCoreQueryEngine(entityManager: EntityManager, registry: ObjectProvider<ApiRegistry>, properties: ApiProperties, reads: ReadTransactions, policy: AccessPolicy, operations: ObjectProvider<FilterOperation>) =
+        QueryEngine(entityManager, { registry.getObject() }, properties, reads, policy, operations.orderedStream().toList())
+
+    @Bean
+    @ConditionalOnMissingBean
+    fun spCoreEntityAccessor(registry: ObjectProvider<ApiRegistry>): ru.spliterash.core.security.policy.EntityAccessor = RegistryAccessor { registry.getObject() }
+
+    @Bean
+    fun spCoreSubscriptionGuard(policy: AccessPolicy, engine: QueryEngine, registry: ObjectProvider<ApiRegistry>, bus: ObjectProvider<ru.spliterash.core.data.events.LocalEventBus>, sources: ObjectProvider<ru.spliterash.core.data.events.SubscriptionSources>) =
+        SubscriptionGuard(policy, engine, { registry.getObject() }, { bus.getObject() }, { sources.getObject() })
 
     @Bean
     fun spCoreConstraintCatalogVerifier(dataSource: javax.sql.DataSource, manifest: ObjectProvider<Manifest>) = ConstraintCatalogVerifier(dataSource) { manifest.getObject() }
@@ -96,8 +104,14 @@ class SpCoreApiAutoConfiguration {
         search: GlobalSearch,
         groups: ReferenceGroups,
         reads: ReadTransactions,
+        catalog: ru.spliterash.core.security.policy.PermissionCatalog,
+        history: ObjectProvider<ru.spliterash.core.data.audit.HistoryReader>,
         scheduled: ObjectProvider<ScheduledOperations>,
-    ): RuntimeWiringConfigurer = ApiWiring(registry, schema, engine, transaction, errors, policy, properties, loaders, search, groups, reads) { scheduled.ifAvailable }
+    ): RuntimeWiringConfigurer = ApiWiring(registry, schema, engine, transaction, errors, policy, properties, loaders, search, groups, reads, catalog, history.ifAvailable) { scheduled.ifAvailable }
+
+    @Bean
+    @ConditionalOnBean(Outbox::class)
+    fun spCoreScheduleBuiltins() = ru.spliterash.core.security.config.BuiltinPermissions(listOf(ru.spliterash.core.graphql.scheduled.SchedulePermissions.Schedule, ru.spliterash.core.graphql.scheduled.SchedulePermissions.Cancel))
 
     @Bean
     fun spCoreApiSchema(): GraphQlSourceBuilderCustomizer =
@@ -113,7 +127,8 @@ class SpCoreApiAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    fun spCoreOperationAuthor(): OperationAuthor = AnonymousAuthor
+    fun spCoreOperationAuthor(contexts: ObjectProvider<ru.spliterash.core.security.principal.SecurityContexts>): OperationAuthor =
+        contexts.ifAvailable?.let { SecurityOperationAuthor(it) } ?: AnonymousAuthor
 
     @Bean
     @org.springframework.boot.autoconfigure.condition.ConditionalOnBean(Outbox::class)

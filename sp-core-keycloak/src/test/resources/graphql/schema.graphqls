@@ -1,0 +1,2 @@
+type Query { whoami: String! }
+type Subscription { identity: String! }

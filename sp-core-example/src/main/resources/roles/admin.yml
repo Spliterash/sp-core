@@ -1,0 +1,68 @@
+role: admin
+extends: [moderator]
+grants:
+  Account:
+    create: true
+    fields:
+      mail:
+        read: true
+        write: true
+    list: true
+    read: true
+    relations:
+      banRecords: true
+      ownSettings: true
+    update: true
+  AccountBan:
+    create: true
+    delete: true
+    fields:
+      anticheatLog:
+        read: true
+      staffReason:
+        read: true
+        write: true
+    list: true
+    read: true
+    update: true
+  AccountSetting:
+    create: true
+    delete: true
+    list: true
+    read: true
+    subscriptions:
+      accountSettingChanged: true
+    update: true
+  Product:
+    actions:
+      discount: true
+    create: true
+    delete: true
+    list: true
+    read: true
+    update: true
+  ProductCategory:
+    create: true
+    delete: true
+    history: true
+    list: true
+    read: true
+    relations:
+      products: true
+    update: true
+  RewardPack:
+    create: true
+    delete: true
+    list: true
+    read: true
+    update: true
+  Wallet:
+    actions:
+      zeroing: true
+    create: true
+    list: true
+    read: true
+global:
+  scheduleOperation: true
+  cancelScheduledOperation: true
+  chargeWallet: true

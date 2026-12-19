@@ -11,6 +11,7 @@ import org.gradle.api.tasks.CacheableTask
 import org.gradle.work.DisableCachingByDefault
 import org.gradle.api.tasks.Classpath
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputDirectory
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Optional
@@ -19,6 +20,7 @@ import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
+import ru.spliterash.core.gradle.analysis.RolesInput
 import ru.spliterash.core.gradle.analysis.SchemaPipeline
 import ru.spliterash.core.gradle.analysis.ScopeLoader
 import ru.spliterash.core.gradle.analysis.SpCoreAnalysisException
@@ -52,6 +54,12 @@ abstract class SpCoreAssembleSchemaTask : DefaultTask() {
     @get:Input
     abstract val moduleName: Property<String>
 
+    /** The roles directory of the application; a missing directory means no role, so every permission is denied. */
+    @get:InputDirectory
+    @get:Optional
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val rolesDirectory: DirectoryProperty
+
     @get:Input
     abstract val spCoreVersion: Property<String>
 
@@ -72,7 +80,7 @@ abstract class SpCoreAssembleSchemaTask : DefaultTask() {
         val roots = listOf(moduleName.get() to (projectClasses.files + projectResources.files).toList()) +
             files.mapIndexed { i, f -> names[i] to listOf(f) }
         val output = try {
-            SchemaPipeline.run(ScopeLoader.loadArtifacts(roots), spCoreVersion.get())
+            SchemaPipeline.run(ScopeLoader.loadArtifacts(roots), spCoreVersion.get(), RolesInput(rolesDirectory.orNull?.asFile, moduleName.get()))
         } catch (e: SpCoreAnalysisException) {
             throw GradleException("sp-core: ${e.message}", e)
         }

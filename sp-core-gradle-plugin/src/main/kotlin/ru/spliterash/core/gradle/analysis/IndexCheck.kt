@@ -6,7 +6,7 @@ import org.objectweb.asm.tree.ClassNode
 /** Every artifact that uses sp-core annotations must carry the index the KSP processor writes, in the plugin's version. */
 internal object IndexCheck {
     private const val ANNOTATIONS_PACKAGE = "Lru/spliterash/core/annotations/"
-    private val NAMES = setOf("Api", "Input", "Hidden", "Restricted", "Connection", "Action", "EntityReference", "Meta", "Templated", "Searchable")
+    private val NAMES = setOf("Api", "Input", "Hidden", "Restricted", "Connection", "Action", "EntityReference", "Meta", "Templated", "Searchable", "ApiQuery", "ApiSubscription")
     private val VERSION = Regex("\"spCoreVersion\":\"([^\"]*)\"")
 
     fun check(scope: Scope, version: String): List<String> = scope.artifacts.mapNotNull { artifact ->

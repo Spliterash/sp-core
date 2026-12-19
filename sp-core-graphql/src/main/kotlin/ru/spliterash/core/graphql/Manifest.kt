@@ -55,6 +55,7 @@ data class ManifestEntity(
     val mutations: List<String> = emptyList(),
     val bulk: Boolean = false,
     val searchable: List<String> = emptyList(),
+    val audited: Boolean = false,
 )
 
 /** A constraint of the database an entity declares: `kind` is UNIQUE, FK, DB (static SQL: partial unique, exclusion) or CHECK. */

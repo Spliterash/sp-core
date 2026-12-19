@@ -53,7 +53,32 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
             references = references,
             dispatchers = dispatchers(),
             filterOperations = filterOperations(),
+            queries = namedRoots("ApiQuery"),
+            subscriptions = namedRoots("ApiSubscription"),
         )
+    }
+
+    /** The `@ApiQuery` / `@ApiSubscription` declarations on classes and functions, also when Kotlin wrapped repeated ones in their container. */
+    private fun namedRoots(short: String): List<NamedRootModel> {
+        val result = ArrayList<NamedRootModel>()
+        fun read(a: KSAnnotation, where: String) {
+            if (a.annotationType.resolve().declaration.qualifiedName?.asString() == P + short) {
+                val entity = a.klass("entity") ?: fail(where, "@$short needs an entity")
+                val name = entityNames[entity] ?: fail(where, "@$short($entity): the class is not an @Api entity")
+                val field = a.string("name").ifEmpty { fail(where, "@$short needs a name") }
+                result += NamedRootModel(name, field)
+            } else {
+                @Suppress("UNCHECKED_CAST")
+                ((a.arg("value") as? List<KSAnnotation>).orEmpty()).forEach { read(it, where) }
+            }
+        }
+        fun visit(c: KSClassDeclaration) {
+            c.annotations.filter { it.shortName.asString() == short || it.shortName.asString() == "Container" }.forEach { read(it, c.qualifiedName!!.asString()) }
+            c.getDeclaredFunctions().forEach { f -> f.annotations.filter { it.shortName.asString() == short || it.shortName.asString() == "Container" }.forEach { read(it, "${c.qualifiedName!!.asString()}.${f.simpleName.asString()}") } }
+            c.declarations.filterIsInstance<KSClassDeclaration>().forEach(::visit)
+        }
+        resolver.getAllFiles().flatMap { it.declarations }.filterIsInstance<KSClassDeclaration>().forEach(::visit)
+        return result.distinct().sortedWith(compareBy({ it.entity }, { it.name }))
     }
 
     private fun apiName(c: KSClassDeclaration): String {
@@ -86,6 +111,7 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
             rules = implementor("ru.spliterash.core.validation.Rules", fqn)?.qualifiedName?.asString(),
             hooks = implementor(P + "CrudHooks", fqn)?.qualifiedName?.asString(),
             referenced = false,
+            audited = c.hasAnnotation("org.hibernate.envers.Audited"),
         )
     }
 

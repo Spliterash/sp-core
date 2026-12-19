@@ -17,6 +17,9 @@ import ru.spliterash.core.graphql.BadRequestException
 import ru.spliterash.core.graphql.api.ApiDescriptor
 import ru.spliterash.core.graphql.api.ApiField
 import ru.spliterash.core.graphql.api.ApiKind
+import ru.spliterash.core.graphql.Perms
+import ru.spliterash.core.security.policy.Access
+import ru.spliterash.core.security.policy.AccessPolicy
 import java.util.UUID
 
 /** The arguments of a connection field. */
@@ -61,6 +64,7 @@ class QueryEngine(
     private val registry: () -> ApiRegistry,
     private val properties: ApiProperties,
     private val reads: ReadTransactions,
+    private val policy: AccessPolicy,
     extraOperations: List<FilterOperation> = emptyList(),
 ) {
     private val operations = (BuiltinFilters.all + extraOperations).associateBy { it.name }
@@ -83,8 +87,25 @@ class QueryEngine(
         return if (field.kind == ApiKind.ENTITY) {
             val inner = (value as? Map<String, Any?>)?.entries?.singleOrNull() ?: throw BadRequestException("Sorting by $name needs one field of the referenced type")
             chain(registry().entity(field.typeName), inner.key, inner.value, prefix + name)
-        } else OrderKey(prefix + name, value.toString() == "DESC")
+        } else {
+            requireReachable(d, field, prefix.isNotEmpty())
+            OrderKey(prefix + name, value.toString() == "DESC")
+        }
     }
+
+    /**
+     * A filter, a sort or a cursor on a value tells something about it, so it needs the right to read it without a condition:
+     * the target of a reference we went through (`crossed`), and a closed field. The id of a reference is the foreign key and is always open.
+     */
+    private fun requireReachable(d: ApiDescriptor<*>, field: ApiField<*>, crossed: Boolean) {
+        if (field.name == "id") return
+        if (crossed && !policy.isUnconditional(Perms.read(d.name))) throw policy.denied(Perms.read(d.name))
+        if (field.restricted && !policy.isUnconditional(Perms.fieldRead(d.name, field.name))) throw policy.denied(Perms.fieldRead(d.name, field.name))
+    }
+
+    /** The condition of the caller's `read` on [d], to be added to a query on its [root]; null when everything is readable. */
+    private fun readPredicate(d: ApiDescriptor<*>, root: From<*, *>, cb: HibernateCriteriaBuilder, joins: Joins): Predicate? =
+        policy.predicate(Perms.read(d.name), root, cb) { path -> joins.at(path) }
 
     /** The value of the sort key of [entity], as stored in the cursor. */
     @Suppress("UNCHECKED_CAST")
@@ -137,7 +158,10 @@ class QueryEngine(
                 else -> {
                     val field = d.fields.firstOrNull { it.name == key } ?: throw BadRequestException("Unknown filter field $key")
                     if (field.kind == ApiKind.ENTITY) predicate(registry().entity(field.typeName), value as Map<String, Any?>, joins, path + key)?.let { parts += it }
-                    else parts += operationsOf(joins.at(path).get<Any>(key), value as Map<String, Any?>)
+                    else {
+                        requireReachable(d, field, path.isNotEmpty())
+                        parts += operationsOf(joins.at(path).get<Any>(key), value as Map<String, Any?>)
+                    }
                 }
             }
         }
@@ -201,6 +225,7 @@ class QueryEngine(
         val where = ArrayList<Predicate>()
         base?.invoke(root, cb)?.let { where += it }
         args.filter?.let { predicate(d, it, joins) }?.let { where += it }
+        readPredicate(d, root, cb, joins)?.let { where += it }
         val exprs = keys.map { keyExpression(joins, it) }
         val backward = !w.forward
         val cursor = if (w.forward) w.after else w.before
@@ -229,6 +254,7 @@ class QueryEngine(
         val where = ArrayList<Predicate>()
         base?.invoke(root, cb)?.let { where += it }
         args.filter?.let { predicate(d, it, joins) }?.let { where += it }
+        readPredicate(d, root, cb, joins)?.let { where += it }
         query.select(cb.count(root)).where(*where.toTypedArray())
         entityManager.createQuery(query).singleResult
     }
@@ -291,6 +317,7 @@ class QueryEngine(
         val innerWhere = ArrayList<Predicate>()
         innerWhere += parentId.`in`(parentIds)
         args.filter?.let { predicate(d, it, innerJoins) }?.let { innerWhere += it }
+        readPredicate(d, innerRoot, cb, innerJoins)?.let { innerWhere += it }
         inner.where(*innerWhere.toTypedArray())
 
         val outer = cb.createTupleQuery()
@@ -318,21 +345,26 @@ class QueryEngine(
         val where = ArrayList<Predicate>()
         where += parentId.`in`(parentIds)
         args.filter?.let { predicate(d, it, joins) }?.let { where += it }
+        readPredicate(d, root, cb, joins)?.let { where += it }
         query.multiselect(parentId, cb.count(root)).where(*where.toTypedArray()).groupBy(parentId)
         parentIds.associateWith { 0L } + entityManager.createQuery(query).resultList.associate { it.get(0, UUID::class.java) to (it.get(1) as Number).toLong() }
     }
 
-    /** Entities by id in one statement; ids that do not exist are missing from the result. */
+    /** Entities by id in one statement; ids that do not exist, or that the caller may not read, are missing from the result. */
     @Suppress("UNCHECKED_CAST")
     fun <E : Any> byIds(d: ApiDescriptor<E>, ids: Collection<UUID>): Map<UUID, E> = reads.readOnly {
         if (ids.isEmpty()) return@readOnly emptyMap()
         val cb = builder
         val query = cb.createQuery(d.entityClass)
         val root = query.from(d.entityClass)
-        query.select(root).where(root.get<UUID>(BaseEntity::id.name).`in`(ids))
+        val where = listOfNotNull(root.get<UUID>(BaseEntity::id.name).`in`(ids), readPredicate(d, root, cb, Joins(root, fetch = false)))
+        query.select(root).where(*where.toTypedArray())
         entityManager.createQuery(query).resultList.associateBy { (it as BaseEntity).id }
     }
 
-    /** One entity by id, or null. */
-    fun <E : Any> byId(d: ApiDescriptor<E>, id: UUID): E? = reads.readOnly { entityManager.find(d.entityClass, id) }
+    /** One entity by id, or null when it does not exist or the caller may not read it; without any read grant the caller is refused. */
+    fun <E : Any> byId(d: ApiDescriptor<E>, id: UUID): E? = reads.readOnly {
+        policy.requireGrant(Perms.read(d.name))
+        if (policy.grant(Perms.read(d.name)) == Access.Unconditional) entityManager.find(d.entityClass, id) else byIds(d, listOf(id))[id]
+    }
 }

@@ -30,6 +30,7 @@ class SpCoreApplicationPlugin : Plugin<Project> {
             task.outputDirectory.convention(generated)
             task.moduleName.convention(path)
             task.reportFile.convention(layout.buildDirectory.file("sp-core/error-inference.txt"))
+            task.rolesDirectory.fileProvider(provider { layout.projectDirectory.dir("src/main/resources/roles").asFile.takeIf { it.isDirectory } })
             task.spCoreVersion.convention(SpCoreVersion.VALUE)
             task.projectClasses.from(main.output.classesDirs)
             task.projectResources.from(provider { main.resources.srcDirs.filter { it != generated.get().asFile } })

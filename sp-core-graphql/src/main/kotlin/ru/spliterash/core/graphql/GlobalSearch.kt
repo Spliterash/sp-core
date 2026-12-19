@@ -9,6 +9,7 @@ import ru.spliterash.core.data.entity.BaseEntity
 import ru.spliterash.core.data.query.search
 import ru.spliterash.core.data.query.searchRank
 import ru.spliterash.core.data.read.ReadTransactions
+import ru.spliterash.core.security.policy.Access
 import ru.spliterash.core.security.policy.AccessPolicy
 import java.util.UUID
 
@@ -30,7 +31,7 @@ class GlobalSearch(
     fun search(text: String, types: List<String>?, first: Int): List<SearchHit> {
         if (first !in 1..properties.maxPageSize) throw BadRequestException("first must be between 1 and ${properties.maxPageSize}")
         val candidates = manifest.entities.filter { it.searchable.isNotEmpty() && (types == null || it.name in types) }
-            .filter { policy.read(it.name) is AccessPolicy.Access.Unconditional }
+            .filter { policy.grant(Perms.read(it.name)) != Access.None }
         if (candidates.isEmpty() || text.isBlank()) return emptyList()
         return reads.readOnly {
             val cb = entityManager.criteriaBuilder as HibernateCriteriaBuilder
@@ -46,7 +47,9 @@ class GlobalSearch(
                     columns.first().alias("hit_title"),
                     score.alias("hit_score"),
                 )
-                q.where(cb.or(*columns.map<Expression<String>, Predicate> { cb.search(it, text) }.toTypedArray()))
+                val matches = cb.or(*columns.map<Expression<String>, Predicate> { cb.search(it, text) }.toTypedArray())
+                // A row the caller may read only under a condition is found only when it satisfies the condition.
+                q.where(policy.predicate(Perms.read(entity.name), root, cb)?.let { cb.and(matches, it) } ?: matches)
                 q
             }
             val union = if (parts.size == 1) parts.single() else cb.unionAll(parts.first(), *parts.drop(1).toTypedArray())

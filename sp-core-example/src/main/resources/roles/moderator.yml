@@ -1,0 +1,15 @@
+role: moderator
+extends: [default]
+grants:
+  AccountBan:
+    read: true
+    create: true
+    update: true
+    delete: true
+    fields:
+      staffReason:
+        read: true
+        write: true
+  ProductCategory:
+    read: true
+    history: true

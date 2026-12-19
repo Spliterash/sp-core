@@ -17,8 +17,13 @@ class ApiField<E : Any>(
     val nullable: Boolean,
     val list: Boolean,
     val input: Boolean,
+    /** Marked `@Restricted`: read and written only with the field permissions. */
+    val restricted: Boolean,
     val read: (E) -> Any?,
 )
+
+/** A reference an input carries: the caller must be able to read the [target] it points to. */
+class InputRef(val target: String, val id: UUID, val path: List<String>)
 
 /** The generated description of one \`@Api\` entity; a Spring bean, found by type. */
 abstract class ApiDescriptor<E : Any>(

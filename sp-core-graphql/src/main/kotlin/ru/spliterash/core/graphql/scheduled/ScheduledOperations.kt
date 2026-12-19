@@ -39,6 +39,12 @@ object AnonymousAuthor : OperationAuthor {
     override fun <T> runAs(accountId: UUID?, block: () -> T): T = block()
 }
 
+/** The permissions of the two mutations of scheduled operations; the runtime declares them, so they are not generated. */
+object SchedulePermissions {
+    val Schedule = ru.spliterash.core.annotations.GlobalPermission("scheduleOperation")
+    val Cancel = ru.spliterash.core.annotations.GlobalPermission("cancelScheduledOperation")
+}
+
 /** The `scheduleOperation` and `cancelScheduledOperation` mutations. */
 class ScheduledOperations(
     private val entityManager: EntityManager,
@@ -54,7 +60,7 @@ class ScheduledOperations(
     private val forbidden = setOf("scheduleOperation", "cancelScheduledOperation")
 
     fun schedule(runAt: java.time.Instant, document: String, variables: String?): ScheduledOperation {
-        support.authorizeAction("scheduleOperation", null)
+        support.check(SchedulePermissions.Schedule)
         validate(runAt, document, variables)
         val operation = ScheduledOperation().also {
             it.runAt = runAt
@@ -69,8 +75,9 @@ class ScheduledOperations(
     }
 
     fun cancel(id: UUID, expectedVersion: Int): ScheduledOperation {
-        support.authorizeAction("cancelScheduledOperation", null)
-        val operation = support.load(ScheduledOperation::class.java, "ScheduledOperation", id)
+        support.check(SchedulePermissions.Cancel)
+        // The permission to cancel is the only right that applies to a scheduled operation: it has no read permission of its own.
+        val operation = entityManager.find(ScheduledOperation::class.java, id) ?: throw ru.spliterash.core.annotations.NotFoundException("ScheduledOperation", id)
         support.checkVersion("ScheduledOperation", id, operation.version, expectedVersion)
         if (operation.status != ScheduledOperationStatus.PENDING) {
             throw ValidationFailedException(listOf(Violation(listOf("status"), "notPending", "the operation is ${operation.status}, only a PENDING one can be cancelled")))

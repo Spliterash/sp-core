@@ -39,9 +39,10 @@ internal object ApiSchemaBuilder {
         }
         out.append(filterExtensions(model))
         for (e in model.enums) out.append("input ${e.name}Filter {\n  eq: ${e.name}\n  in: [${e.name}!]\n  isNull: Boolean\n}\n\n")
+        if (model.entities.any { it.audited }) out.append("enum RevisionKind {\n  CREATED\n  DELETED\n  UPDATED\n}\n\n")
         if (model.entities.any { it.bulk }) out.append("input BulkItemInput {\n  id: ID!\n  expectedVersion: Int!\n}\n\n")
 
-        out.append(query(model)).append(mutation(model, usedScalarWrappers))
+        out.append(query(model)).append(mutation(model, usedScalarWrappers)).append(subscription(model))
         for (name in usedScalarWrappers) {
             out.append("type ${name}Value {\n  value: $name!\n}\n\n")
         }
@@ -56,7 +57,7 @@ internal object ApiSchemaBuilder {
         |directive @input(required: Boolean) on FIELD_DEFINITION
         |directive @ref(type: String!) on INPUT_FIELD_DEFINITION | ARGUMENT_DEFINITION
         |directive @searchable(fields: [String!]!) on OBJECT
-        |directive @restricted on FIELD_DEFINITION
+        |directive @restricted on FIELD_DEFINITION | INPUT_FIELD_DEFINITION
         |
         |interface Entity {
         |  id: ID!
@@ -70,6 +71,17 @@ internal object ApiSchemaBuilder {
         |  hasPreviousPage: Boolean!
         |  startCursor: String
         |  endCursor: String
+        |}
+        |
+        |type GrantedPermission {
+        |  conditional: Boolean!
+        |  key: String!
+        |}
+        |
+        |type Me {
+        |  id: ID
+        |  permissions: [GrantedPermission!]!
+        |  roles: [String!]!
         |}
         |
         |type Deleted {
@@ -157,14 +169,29 @@ internal object ApiSchemaBuilder {
         b.append(" {\n")
         for (f in e.fields.sortedBy { it.name }) {
             if (f.type.kind == "ENTITY" && model.entity(f.type.name) == null) continue
-            b.append("  ${f.name}: ${typeOut(f.type).let { if (f.type.kind == "ENTITY") it.removeSuffix("!") else it }}")
+            // A reference or a closed field may be refused for one caller, so the refusal must not null its parent.
+            b.append("  ${f.name}: ${typeOut(f.type).let { if (f.type.kind == "ENTITY" || f.restricted) it.removeSuffix("!") else it }}")
             if (f.input) b.append(" @input(required: ${f.required && !f.type.nullable})")
             if (f.restricted) b.append(" @restricted")
             b.append("\n")
         }
-        for (c in model.connections.filter { it.parent == e.name }) b.append("  ${c.name}(${connectionArgs(c.child)}): ${c.child}Connection!\n")
-        return b.append("}\n\n").toString()
+        for (c in model.connections.filter { it.parent == e.name }) b.append("  ${c.name}(${connectionArgs(c.child)}): ${c.child}Connection\n")
+        b.append("  availablePermissions(filter: [${e.name}Permission!]): [${e.name}Permission!]!\n")
+        if (e.audited) b.append("  history(offset: Int, limit: Int): [${e.name}HistoryEntry!]!\n")
+        return b.append("}\n\n").toString() + permissionEnum(e, model) + if (e.audited) historyType(e) else ""
     }
+
+    /** `enum <Type>Permission`: the permissions of the type, without the type name, as UPPER_SNAKE_CASE. */
+    private fun permissionEnum(e: EntityM, model: ApiModel): String {
+        val values = model.permissions.filter { it.type == e.name }.map { enumValue(it.operation) }.sorted()
+        return "enum ${e.name}Permission {\n" + values.joinToString("") { "  $it\n" } + "}\n\n"
+    }
+
+    /** The same rule as `PermissionCatalog.enumValue` of the runtime. */
+    internal fun enumValue(operation: String) = operation.replace('.', '_').replace(Regex("([a-z0-9])([A-Z])"), "$1_$2").uppercase()
+
+    private fun historyType(e: EntityM) =
+        "type ${e.name}HistoryEntry {\n  authorId: ID\n  changedFields: [String!]!\n  kind: RevisionKind!\n  occurredAt: Instant!\n  requestId: String\n  revision: Long!\n  snapshot: ${e.name}!\n  version: Int\n}\n\n"
 
     private fun connectionArgs(child: String) = "filter: ${child}Filter, orderBy: [${child}Order!], $PAGE_ARGS"
 
@@ -215,6 +242,7 @@ internal object ApiSchemaBuilder {
             val optional = !create || !f.required
             b.append("  $field: ${typeIn(f.type, optional)}")
             if (f.type.kind == "ENTITY") b.append(" @ref(type: \"${f.type.name}\")")
+            if (f.restricted) b.append(" @restricted")
             b.append("\n")
         }
         return b.append("}\n\n").toString()
@@ -275,6 +303,12 @@ internal object ApiSchemaBuilder {
         |
         """.trimMargin() + "\n"
 
+    /** Every subscription is declared with @ApiSubscription: the entity it delivers and the name; the handler is the application's. */
+    private fun subscription(model: ApiModel): String {
+        if (model.subscriptions.isEmpty()) return ""
+        return "type Subscription {\n" + model.subscriptions.sortedBy { it.name }.joinToString("") { "  ${it.name}: ${it.entity}!\n" } + "}\n\n"
+    }
+
     private fun query(model: ApiModel): String {
         val b = StringBuilder("type Query {\n")
         for (e in model.entities) {
@@ -284,6 +318,7 @@ internal object ApiSchemaBuilder {
         for (c in model.connections) {
             b.append("  ${lower(c.parent)}${upper(c.name)}(${lower(c.parent)}Id: ID!, ${connectionArgs(c.child)}): ${c.child}Connection!\n")
         }
+        b.append("  me: Me!\n")
         if (model.entities.isNotEmpty()) b.append("  whereUsed(type: EntityType!, id: ID!): [ReferenceGroup!]!\n")
         val searchable = model.entities.filter { it.searchable.isNotEmpty() }.map { it.name }.sorted()
         if (searchable.isNotEmpty()) b.append("  search(query: String!, types: [SearchableType!], first: Int = 20): [SearchHit!]!\n")

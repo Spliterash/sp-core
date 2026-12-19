@@ -37,7 +37,11 @@ import ru.spliterash.core.graphql.query.LoadPlan
 import ru.spliterash.core.graphql.query.PageArgs
 import ru.spliterash.core.graphql.query.PageData
 import ru.spliterash.core.graphql.query.QueryEngine
+import ru.spliterash.core.security.policy.Access
 import ru.spliterash.core.security.policy.AccessPolicy
+import ru.spliterash.core.security.policy.PermissionCatalog
+import ru.spliterash.core.security.policy.PermissionDeniedException
+import ru.spliterash.core.annotations.EntityPermission
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -59,6 +63,15 @@ class SchemaIndex(text: String) {
             ClassPathResource(Manifest.SCHEMA_LOCATION, classLoader).inputStream.use { SchemaIndex(String(it.readBytes())) }
     }
 }
+
+/** The context key under which the snapshots of a history are remembered, so their closed fields are held to the stricter rule. */
+internal const val HISTORY_SNAPSHOTS = "spcore.historySnapshots"
+
+/** ‵me‵: who the caller is and what the roles give. */
+class MeValue(val id: UUID?, val roles: List<String>, val permissions: List<GrantedPermission>)
+
+/** One permission of ‵me.permissions‵; [conditional] is true when a condition limits it. */
+class GrantedPermission(val key: String, val conditional: Boolean)
 
 /** The key of one relation of one parent: the arguments are part of it, parents with the same arguments are loaded together. */
 data class RelationKey(val parent: UUID, val args: Map<String, Any?>)
@@ -104,6 +117,8 @@ class ApiWiring(
     private val search: GlobalSearch,
     private val groups: ReferenceGroups,
     private val reads: ru.spliterash.core.data.read.ReadTransactions,
+    private val catalog: PermissionCatalog,
+    private val history: ru.spliterash.core.data.audit.HistoryReader?,
     private val scheduled: () -> ru.spliterash.core.graphql.scheduled.ScheduledOperations?,
 ) : RuntimeWiringConfigurer {
     private val log = LoggerFactory.getLogger(ApiWiring::class.java)
@@ -134,13 +149,19 @@ class ApiWiring(
             t.dataFetcher("whereUsed", DataFetcher { env -> whereUsed(env.getArgument<String>("type")!!, UUID.fromString(env.getArgument<String>("id"))) })
             for (d in registry.entities.values) {
                 t.dataFetcher(d.name.replaceFirstChar { it.lowercase() }, DataFetcher { env -> engine.byId(d as ApiDescriptor<Any>, UUID.fromString(env.getArgument<String>("id"))) })
-                t.dataFetcher(plural(d), connectionFetcher(d, null))
+                t.dataFetcher(plural(d), connectionFetcher(d, null, { policy.requireGrant(Perms.list(d.name)) }))
             }
             for (c in manifest.connections.filter { !it.custom }) {
                 val child = registry.entity(c.child)
                 val parent = c.parent.replaceFirstChar { it.lowercase() }
-                t.dataFetcher(parent + c.name.replaceFirstChar { it.uppercase() }, connectionFetcher(child, c.field!!) { env -> UUID.fromString(env.getArgument<String>(parent + "Id")) })
+                val parentDescriptor = registry.entity(c.parent) as ApiDescriptor<Any>
+                // The copy in Query needs the relation grant and a parent the caller can see; the children are filtered by their own read.
+                t.dataFetcher(parent + c.name.replaceFirstChar { it.uppercase() }, connectionFetcher(child, c.field!!, { env ->
+                    policy.requireGrant(Perms.relation(c.parent, c.name))
+                    engine.byId(parentDescriptor, UUID.fromString(env.getArgument<String>(parent + "Id"))) ?: throw policy.denied(Perms.read(c.parent))
+                }) { env -> UUID.fromString(env.getArgument<String>(parent + "Id")) })
             }
+            t.dataFetcher("me", DataFetcher { _ -> me() })
         }
         for (d in registry.entities.values) {
             builder.typeOf(d.name + "Connection") { it.dataFetcher("totalCount", totalCount()) }
@@ -177,16 +198,14 @@ class ApiWiring(
     @Suppress("UNCHECKED_CAST")
     private fun whereUsed(type: String, id: UUID): List<ru.spliterash.core.annotations.ReferenceGroup> {
         val descriptor = registry.entity(type) as ApiDescriptor<Any>
-        return when (val access = policy.read(type)) {
-            AccessPolicy.Access.None -> throw AccessDeniedException("$type is not readable")
-            AccessPolicy.Access.Unconditional -> reads.readOnly { groups.find(type, id) }
-            is AccessPolicy.Access.Conditional -> reads.readOnly {
-                val record = engine.byId(descriptor, id) ?: return@readOnly emptyList()
-                if (!access.check(org.hibernate.Hibernate.unproxy(record))) throw AccessDeniedException("$type $id is not readable")
-                groups.find(type, id)
-            }
+        policy.requireGrant(Perms.read(type))
+        return reads.readOnly {
+            // A record the caller cannot see answers like one that does not exist.
+            if (policy.isUnconditional(Perms.read(type)) || engine.byId(descriptor, id) != null) groups.find(type, id) else emptyList()
         }
     }
+
+    private fun me() = MeValue(policy.principal().accountId, policy.principal().roles.sorted(), policy.granted().map { (key, access) -> GrantedPermission(key, access is Access.Conditional) }.sortedBy { it.key })
 
     private fun plural(d: ApiDescriptor<*>) = manifest.entity(d.name)?.plural ?: d.plural
 
@@ -202,30 +221,75 @@ class ApiWiring(
                     f.name,
                     when {
                         f.name == "id" -> DataFetcher { env -> ProxyIds.idOf(env.getSource()) }
-                        f.kind == ApiKind.ENTITY -> referenceFetcher(f)
+                        f.kind == ApiKind.ENTITY -> referenceFetcher(entity, f)
+                        f.restricted -> DataFetcher { env -> guardField(entity, f, env); f.read(env.getSource()!!) }
                         else -> DataFetcher { env -> f.read(env.getSource()!!) }
                     },
                 )
             }
             for (c in manifest.connections.filter { it.parent == d.name && !it.custom }) t.dataFetcher(c.name, relationFetcher(d.name, c))
+            t.dataFetcher("availablePermissions", DataFetcher { env -> availablePermissions(d.name, env.getSource()!!, env.getArgument<List<String>>("filter")) })
+            if (manifest.entity(d.name)?.audited == true && history != null) t.dataFetcher("history", historyFetcher(entity))
         }
     }
 
+    /** A closed field is returned only when the caller's `fields.<name>.read` holds for this entity; a snapshot of the history needs an unconditional one. */
+    private fun guardField(owner: ApiDescriptor<Any>, f: ApiField<Any>, env: DataFetchingEnvironment) {
+        if (!f.restricted) return
+        val source = env.getSource<Any>()!!
+        val permission = Perms.fieldRead(owner.name, f.name)
+        val snapshots = env.graphQlContext.get<Set<Any>>(HISTORY_SNAPSHOTS)
+        if (snapshots != null && snapshots.contains(source)) {
+            if (!policy.isUnconditional(permission)) throw policy.denied(permission)
+        } else policy.check(permission, org.hibernate.Hibernate.unproxy(source))
+    }
+
+    /** The permissions of this caller on one instance: the granted ones whose condition holds on it. */
+    private fun availablePermissions(type: String, source: Any, filter: List<String>?): List<String> {
+        val entity = org.hibernate.Hibernate.unproxy(source)
+        return catalog.of(type).filter { p ->
+            val enumValue = PermissionCatalog.enumValue(p.operation)
+            if (filter != null && enumValue !in filter) return@filter false
+            @Suppress("UNCHECKED_CAST")
+            when (policy.grant(p)) {
+                Access.None -> false
+                Access.Unconditional -> true
+                is Access.Conditional -> policy.allows(p as EntityPermission<Any>, entity)
+            }
+        }.map { PermissionCatalog.enumValue(it.operation) }
+    }
+
+    /** `history` of an audited entity: needs the grant on the current state; closed fields of the snapshots need unconditional grants. */
+    @Suppress("UNCHECKED_CAST")
+    private fun historyFetcher(d: ApiDescriptor<Any>) = DataFetcher<Any?> { env ->
+        val source = env.getSource<Any>()!!
+        policy.check(Perms.history(d.name), org.hibernate.Hibernate.unproxy(source))
+        val entries = history!!.history(d.entityClass, ProxyIds.idOf(source)!!, env.getArgument<Int>("offset") ?: 0, env.getArgument<Int>("limit") ?: 50)
+        val snapshots = env.graphQlContext.getOrDefault<MutableSet<Any>>(HISTORY_SNAPSHOTS, java.util.Collections.newSetFromMap(java.util.IdentityHashMap()))
+        entries.forEach { snapshots += it.snapshot as Any }
+        env.graphQlContext.put(HISTORY_SNAPSHOTS, snapshots)
+        entries
+    }
+
     /** A reference is read from the join the query made, or, when it is a proxy that nobody loaded, through a batch loader. */
-    private fun referenceFetcher(f: ApiField<Any>) = DataFetcher<Any?> { env ->
+    private fun referenceFetcher(owner: ApiDescriptor<Any>, f: ApiField<Any>) = DataFetcher<Any?> { env ->
+        guardField(owner, f, env)
         val value = f.read(env.getSource()!!) ?: return@DataFetcher null
         val onlyId = env.selectionSet.immediateFields.all { it.name == "id" || it.name == "__typename" }
         if (onlyId) return@DataFetcher value
-        // The target's own read right decides, not the owner's: nothing is read for a type the caller cannot read, and a conditional
-        // right is checked on the record that was loaded anyway (the join of the query or the batch of the loader), so no SQL is added.
-        val access = policy.read(f.typeName)
-        if (access == AccessPolicy.Access.None) throw AccessDeniedException("${f.typeName} is not readable")
-        fun checked(record: Any?): Any? =
-            if (record != null && access is AccessPolicy.Access.Conditional && !access.check(org.hibernate.Hibernate.unproxy(record))) throw AccessDeniedException("${f.typeName} is not readable")
-            else record
+        // The target's own read right decides, not the owner's. A condition is part of the SQL of the batch loader; a record the
+        // query already joined is checked in memory, which refPlan allows only for conditions that need no other row.
+        val read = Perms.read(f.typeName)
+        val access = policy.grant(read)
+        if (access == Access.None) throw policy.denied(read)
         val proxy = value as? org.hibernate.proxy.HibernateProxy
-        if (proxy == null || !proxy.hibernateLazyInitializer.isUninitialized) checked(value)
-        else env.getDataLoader<UUID, Any>("entity.${f.typeName}")!!.load(proxy.hibernateLazyInitializer.identifier as UUID).thenApply { checked(it) }
+        val loaded = proxy == null || !proxy.hibernateLazyInitializer.isUninitialized
+        when {
+            loaded && access is Access.Conditional -> if (policy.allows(read, org.hibernate.Hibernate.unproxy(value))) value else throw policy.denied(read)
+            loaded -> value
+            else -> env.getDataLoader<UUID, Any>("entity.${f.typeName}")!!.load(proxy!!.hibernateLazyInitializer.identifier as UUID)
+                .thenApply { it ?: if (access is Access.Conditional) throw policy.denied(read) else null }
+        }
     }
 
     // ---- connections
@@ -240,14 +304,18 @@ class ApiWiring(
         for (f in d.fields.filter { it.kind == ApiKind.ENTITY }) {
             val selected = children.filter { it.name == f.name }
             if (selected.isEmpty() || selected.all { s -> s.selectionSet.immediateFields.all { it.name == "id" || it.name == "__typename" } }) continue
-            if (policy.read(f.typeName) == AccessPolicy.Access.None) continue
+            val read = Perms.read(f.typeName)
+            val access = policy.grant(read)
+            // A condition that needs other rows cannot be checked on a joined record: such a target goes through the loader.
+            if (access == Access.None || (access is Access.Conditional && !policy.evaluableWithoutLoading(read))) continue
             refs[f.name] = refPlan(selected, registry.entity(f.typeName), depth + 1)
         }
         return if (refs.isEmpty()) LoadPlan.NONE else LoadPlan(refs)
     }
 
     @Suppress("UNCHECKED_CAST")
-    private fun connectionFetcher(d: ApiDescriptor<*>, parentAttribute: String?, parent: ((DataFetchingEnvironment) -> UUID)? = null) = DataFetcher<Any?> { env ->
+    private fun connectionFetcher(d: ApiDescriptor<*>, parentAttribute: String?, guard: (DataFetchingEnvironment) -> Unit, parent: ((DataFetchingEnvironment) -> UUID)? = null) = DataFetcher<Any?> { env ->
+        guard(env)
         val entity = d as ApiDescriptor<Any>
         val args = PageArgs.of(env.arguments)
         val plan = loadPlan(env.selectionSet, d)
@@ -291,6 +359,7 @@ class ApiWiring(
             }
         }
         return DataFetcher { env ->
+            policy.requireGrant(Perms.relation(parentName, c.name))
             val id = ProxyIds.idOf(env.getSource())!!
             val key = RelationKey(id, env.arguments)
             env.getDataLoader<RelationKey, PageData<Any>>(loader)!!.load(key).thenApply { page -> ConnectionValue({ page }, { 0 }, "$loader#count" to key) }
@@ -374,6 +443,9 @@ class ApiWiring(
 /** Maps the exceptions that are not part of a result union to the GraphQL errors the API promises. */
 class ApiExceptionResolver : DataFetcherExceptionResolverAdapter() {
     override fun resolveToSingleError(ex: Throwable, env: DataFetchingEnvironment): GraphQLError? {
+        if (ex is PermissionDeniedException) {
+            return error(env, if (ex.anonymous) ErrorType.UNAUTHORIZED else ErrorType.FORBIDDEN, if (ex.anonymous) "Unauthorized" else "Forbidden", mapOf("permission" to ex.permission.key))
+        }
         if (ex is AccessDeniedException) return error(env, ErrorType.FORBIDDEN, "Forbidden")
         if (ex is AuthenticationException) return error(env, ErrorType.UNAUTHORIZED, "Unauthorized")
         if (ex is BadRequestException) return error(env, ErrorType.BAD_REQUEST, ex.message)
@@ -382,8 +454,8 @@ class ApiExceptionResolver : DataFetcherExceptionResolverAdapter() {
         return null
     }
 
-    private fun error(env: DataFetchingEnvironment, type: graphql.ErrorClassification, message: String?): GraphQLError =
-        ApiGraphQlError(message ?: type.toString(), type, env.field.sourceLocation, env.executionStepInfo.path.toList())
+    private fun error(env: DataFetchingEnvironment, type: graphql.ErrorClassification, message: String?, extra: Map<String, Any>? = null): GraphQLError =
+        ApiGraphQlError(message ?: type.toString(), type, env.field.sourceLocation, env.executionStepInfo.path.toList(), extra)
 }
 
 /** A plain error; graphql-java's builder is self-typed, which the Kotlin compiler cannot resolve. */

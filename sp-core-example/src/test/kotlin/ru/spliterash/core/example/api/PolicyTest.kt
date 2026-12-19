@@ -2,46 +2,81 @@ package ru.spliterash.core.example.api
 
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
-import ru.spliterash.core.security.policy.AccessPolicy.Access
 import java.time.Duration
 import java.time.Instant
 
 class PolicyTest : ApiTest() {
     @Test
-    fun `a denied action is FORBIDDEN and the function is not called`() {
+    fun `an action without the grant is FORBIDDEN with the permission, and the function is not called`() {
         val product = newProductId()
-        policy.denyAction("Product.discount")
-        val result = graphql.execute("mutation { discountProduct(id: \"$product\", percent: 50, expectedVersion: 0) { __typename } }")
+        val (_, user) = account("default")
+        val result = user.execute("mutation { discountProduct(id: \"$product\", percent: 50, expectedVersion: 0) { __typename } }")
         assertThat(result.classification).isEqualTo("FORBIDDEN")
-        policy.reset()
+        assertThat(result.extension("permission")).isEqualTo("Product.actions.discount")
         assertThat(graphql.execute("{ product(id: \"$product\") { price version } }").get("product.version")).isEqualTo(0)
     }
 
     @Test
-    fun `a denied update is FORBIDDEN, an allowed create still works`() {
-        val id = category("guarded")
-        policy.deny("ProductCategory", "update")
-        val result = graphql.execute("mutation { updateProductCategory(id: \"$id\", expectedVersion: 0, input: { position: 5 }) { __typename } }")
+    fun `an action granted under a condition runs on the rows that satisfy it`() {
+        val expensive = seed { newProduct("big", 200, newCategory("c1")).id.toString() }
+        val cheap = seed { newProduct("small", 50, newCategory("c2")).id.toString() }
+        val (_, merchant) = account("merchant")
+        val ok = merchant.execute("mutation { discountProduct(id: \"$expensive\", percent: 50, expectedVersion: 0) { __typename ... on Product { price } } }")
+        assertThat(ok.get("discountProduct.price")).isEqualTo(100)
+        val denied = merchant.execute("mutation { discountProduct(id: \"$cheap\", percent: 50, expectedVersion: 0) { __typename } }")
+        assertThat(denied.classification).isEqualTo("FORBIDDEN")
+        assertThat(graphql.execute("{ product(id: \"$cheap\") { price } }").get("product.price")).isEqualTo(50)
+    }
+
+    @Test
+    fun `a global action without the grant is FORBIDDEN`() {
+        val (_, user) = account("default")
+        val result = user.execute("mutation { chargeWallet(walletId: \"${java.util.UUID.randomUUID()}\", amount: 1) { __typename } }")
         assertThat(result.classification).isEqualTo("FORBIDDEN")
-        assertThat(category("other")).isNotBlank()
+        assertThat(result.extension("permission")).isEqualTo("global.chargeWallet")
     }
 
     @Test
-    fun `a type the caller cannot read is absent from the search`() {
-        seed { newCategory("dragons", 1) }
-        policy.read("ProductCategory", Access.None)
-        assertThat(graphql.execute("{ search(query: \"dragon\") { type } }").get("search") as List<*>).isEmpty()
+    fun `history needs its own grant`() {
+        val id = category("audited")
+        val (_, user) = account("default")
+        val denied = user.execute("{ productCategory(id: \"$id\") { name history { revision } } }")
+        assertThat(denied.classification).isEqualTo("FORBIDDEN")
+        assertThat(denied.extension("permission")).isEqualTo("ProductCategory.history")
+        val (_, moderator) = account("moderator")
+        assertThat(moderator.execute("{ productCategory(id: \"$id\") { history { kind } } }").get("productCategory.history.0.kind")).isEqualTo("CREATED")
     }
 
     @Test
-    fun `a right revoked after scheduling fails the operation with FORBIDDEN`() {
+    fun `an update without the grant is FORBIDDEN and an anonymous caller is UNAUTHORIZED`() {
+        val id = category("guarded")
+        val (_, user) = account("default")
+        val forbidden = user.execute("mutation { updateProductCategory(id: \"$id\", expectedVersion: 0, input: { position: 5 }) { __typename } }")
+        assertThat(forbidden.classification).isEqualTo("FORBIDDEN")
+        assertThat(forbidden.extension("permission")).isEqualTo("ProductCategory.update")
+        val anon = anonymous.execute("mutation { updateProductCategory(id: \"$id\", expectedVersion: 0, input: { position: 5 }) { __typename } }")
+        assertThat(anon.classification).isEqualTo("UNAUTHORIZED")
+        assertThat(graphql.execute("{ productCategory(id: \"$id\") { position version } }").get("productCategory.version")).isEqualTo(0)
+    }
+
+    @Test
+    fun `a row the caller cannot read is absent from the search`() {
+        seed { newCategory("dragons", 1); newCategory("dragonfly", -1) }
+        val result = anonymous.execute("{ search(query: \"dragon\") { title } }")
+        assertThat(result.errors).isEmpty()
+        assertThat((result.get("search") as List<*>).map { (it as Map<*, *>)["title"] }).containsExactly("dragons")
+        assertThat((graphql.execute("{ search(query: \"dragon\") { title } }").get("search") as List<*>)).hasSize(2)
+    }
+
+    @Test
+    fun `a role taken away after scheduling fails the operation with FORBIDDEN`() {
         val document = "mutation { createProductCategory(input: { name: \"late\" }) { __typename } }"
         val scheduled = graphql.execute(
             "mutation(\$at: Instant!, \$doc: String!) { scheduleOperation(runAt: \$at, document: \$doc) { ... on ScheduledOperation { id } } }",
             mapOf("at" to Instant.now().plus(Duration.ofSeconds(2)).toString(), "doc" to document),
         )
         val id = scheduled.get("scheduleOperation.id") as String
-        policy.deny("ProductCategory", "create")
+        roles.roles[ADMIN] = setOf("default")
         val deadline = System.currentTimeMillis() + 20_000
         var row: jakarta.persistence.Tuple? = null
         while (System.currentTimeMillis() < deadline) {
@@ -51,7 +86,7 @@ class PolicyTest : ApiTest() {
         }
         assertThat(row!!.get(0).toString()).isEqualTo("FAILED")
         assertThat(row.get(1)).isEqualTo("FORBIDDEN")
-        policy.reset()
+        roles.roles[ADMIN] = setOf("admin")
         assertThat(graphql.execute("{ productCategories { totalCount } }").get("productCategories.totalCount")).isEqualTo(0)
     }
 

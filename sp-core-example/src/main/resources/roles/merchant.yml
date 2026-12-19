@@ -1,0 +1,9 @@
+role: merchant
+extends: [anonymous]
+grants:
+  Product:
+    create: true
+    update: true
+    delete: true
+    actions:
+      discount: price >= 100

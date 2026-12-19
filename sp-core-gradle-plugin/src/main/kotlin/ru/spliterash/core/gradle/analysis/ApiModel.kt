@@ -28,7 +28,14 @@ internal class EntityM(
     val referenced: Boolean,
     val fields: List<FieldM>,
     val constraints: List<ConstraintM>,
+    val audited: Boolean = false,
 )
+
+/** One permission of the catalog the KSP step derived; [conditional] tells whether a role may attach a condition. */
+internal class PermM(val key: String, val type: String?, val operation: String, val conditional: Boolean)
+
+/** A named root query or subscription declared in the code. */
+internal class RootM(val entity: String, val name: String)
 
 internal class ConstraintM(val name: String, val kind: String, val fields: List<String>)
 internal class EnumM(val name: String, val className: String, val values: List<String>)
@@ -60,6 +67,9 @@ internal class ApiModel(
     val operations: List<OpM>,
     val directives: DirectivesM = DirectivesM.NONE,
     val filterOperations: List<FilterOpM> = emptyList(),
+    val permissions: List<PermM> = emptyList(),
+    val queries: List<RootM> = emptyList(),
+    val subscriptions: List<RootM> = emptyList(),
 ) {
     val isEmpty get() = entities.isEmpty() && actions.isEmpty()
 
@@ -77,6 +87,7 @@ internal class ApiModel(
                 parts.flatMap { it.actions }, parts.flatMap { it.connections }, parts.flatMap { it.references }, parts.flatMap { it.operations },
                 DirectivesM(parts.flatMap { it.directives.definitions }.distinct().sorted(), parts.flatMap { it.directives.applications }.distinct()),
                 parts.flatMap { it.filterOperations },
+                parts.flatMap { it.permissions }, parts.flatMap { it.queries }, parts.flatMap { it.subscriptions },
             )
         }
 
@@ -100,6 +111,7 @@ internal class ApiModel(
                     EntityM(
                         e.s("name"), e.s("class"), e.s("plural"), e.s("table"), e.l("mutations"), e.b("bulk"), e.l("searchable"), e.b("referenced"), fields(e),
                         (e["constraints"] as List<Map<String, Any?>>).map { ConstraintM(it.s("name"), it.s("kind"), it.l("fields")) },
+                        (e["audited"] as? Boolean) ?: false,
                     )
                 },
                 maps("enums").map { EnumM(it.s("name"), it.s("class"), it.l("values")) },
@@ -127,6 +139,9 @@ internal class ApiModel(
                     )
                 } ?: DirectivesM.NONE,
                 maps("filterOperations").map { FilterOpM(it.s("name"), it.s("class"), it.l("filters"), it.s("valueType")) },
+                maps("permissions").map { PermM(it.s("key"), it.so("type"), it.s("operation"), it.b("conditional")) },
+                maps("queries").map { RootM(it.s("entity"), it.s("name")) },
+                maps("subscriptions").map { RootM(it.s("entity"), it.s("name")) },
             )
         }
     }

@@ -11,4 +11,5 @@ dependencies {
     api(project(":sp-core-security"))
     api(libs.spring.boot.starter.test)
     api(libs.testcontainers.postgresql)
+    api(libs.spring.boot.starter.oauth2.resource.server)
 }

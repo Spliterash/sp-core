@@ -1,0 +1,9 @@
+role: support
+extends: [default]
+grants:
+  AccountBan:
+    read: true
+    update: true
+    fields:
+      staffReason:
+        read: true

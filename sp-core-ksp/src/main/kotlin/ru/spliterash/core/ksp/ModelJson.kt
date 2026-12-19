@@ -13,7 +13,7 @@ internal object ModelJson {
         "entities" to m.entities.map { e ->
             linkedMapOf(
                 "name" to e.name, "class" to e.fqn, "plural" to e.plural, "table" to e.table,
-                "mutations" to e.mutations, "bulk" to e.bulk, "searchable" to e.searchable, "referenced" to e.referenced,
+                "mutations" to e.mutations, "bulk" to e.bulk, "searchable" to e.searchable, "referenced" to e.referenced, "audited" to e.audited,
                 "fields" to e.fields.map(::field),
                 "constraints" to e.constraints.map { linkedMapOf("name" to it.name, "kind" to it.kind, "fields" to it.fields) },
             )
@@ -38,6 +38,9 @@ internal object ModelJson {
         "references" to m.references.map { linkedMapOf("owner" to it.owner, "field" to it.field, "target" to it.target, "kind" to it.kind, "jsonPath" to it.jsonPath, "acyclic" to it.acyclic, "fk" to it.fkName) },
         "dispatchers" to m.dispatchers.map { linkedMapOf("root" to it.root, "handler" to it.handler, "subtypes" to it.subtypes) },
         "filterOperations" to m.filterOperations.map { linkedMapOf("class" to it.fqn, "name" to it.name, "filters" to it.filters, "valueType" to it.valueType) },
+        "queries" to m.queries.map { linkedMapOf("entity" to it.entity, "name" to it.name) },
+        "subscriptions" to m.subscriptions.map { linkedMapOf("entity" to it.entity, "name" to it.name) },
+        "permissions" to Catalog.of(m).map { linkedMapOf("key" to it.key, "type" to it.type, "operation" to it.operation, "conditional" to it.conditional) },
         "operations" to operations,
     ).also {
         if (directives.definitions.isNotEmpty() || directives.applications.isNotEmpty()) {

@@ -37,6 +37,7 @@ dependencies {
     implementation(libs.asm.tree)
     implementation(libs.asm.analysis)
     implementation(libs.graphql.java)
+    implementation(libs.snakeyaml)
     implementation(libs.kotlin.gradle.plugin)
     implementation(libs.kotlin.allopen)
     implementation(libs.kotlin.noarg)

@@ -37,7 +37,8 @@ class SpCoreTestAutoConfiguration {
 
     @Bean
     @ConditionalOnBean(ExecutionGraphQlService::class)
-    fun spCoreGraphQlHarness(service: ExecutionGraphQlService) = GraphQlHarness(service)
+    fun spCoreGraphQlHarness(service: ExecutionGraphQlService, resolver: ObjectProvider<ru.spliterash.core.security.principal.PrincipalResolver>) =
+        GraphQlHarness(service, resolver = resolver.getIfAvailable { ru.spliterash.core.security.principal.TokenPrincipalResolver() })
 
     private var manual: OutboxDrain? = null
 

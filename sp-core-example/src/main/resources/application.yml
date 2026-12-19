@@ -1,0 +1,10 @@
+# The token issuer is contacted when the first token arrives, not at startup.
+spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/example}
+sp-core:
+  keycloak:
+    audience: backend

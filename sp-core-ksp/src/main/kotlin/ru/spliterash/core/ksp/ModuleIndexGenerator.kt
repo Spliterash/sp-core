@@ -9,6 +9,8 @@ import com.google.devtools.ksp.symbol.KSFunctionDeclaration
 import com.google.devtools.ksp.symbol.KSPropertyDeclaration
 import ru.spliterash.core.annotations.Action
 import ru.spliterash.core.annotations.Api
+import ru.spliterash.core.annotations.ApiQuery
+import ru.spliterash.core.annotations.ApiSubscription
 import ru.spliterash.core.annotations.Connection
 import ru.spliterash.core.annotations.EntityReference
 import ru.spliterash.core.annotations.Hidden
@@ -61,13 +63,14 @@ class ModuleIndexGenerator(
         val json = m.json.associateBy { it.fqn }
         val entityFqn = m.entities.associate { it.name to it.fqn }
         val ops = ArrayList<Map<String, Any?>>()
+        val permissions = Catalog.of(m)
         fun file(fqn: String, suffix: String, text: String) {
             environment.codeGenerator.createNewFile(Dependencies.ALL_FILES, Generator.pkg(fqn), Generator.simple(fqn) + suffix, "kt")
                 .use { it.write(text.toByteArray(Charsets.UTF_8)) }
         }
         for (e in m.entities) {
             val incoming = m.references.any { it.target == e.name }
-            file(e.fqn, "Api", Generator.entity(e, json, incoming))
+            file(e.fqn, "Api", Generator.entity(e, json, incoming, permissions))
             val crud = Generator.pkg(e.fqn).let { if (it.isEmpty()) "" else "$it." } + Generator.simple(e.fqn) + "CrudMutations"
             if ("CREATE" in e.mutations) ops += op("create" + e.name, crud, "create")
             if ("UPDATE" in e.mutations) ops += op("update" + e.name, crud, "update")
@@ -120,7 +123,7 @@ class ModuleIndexGenerator(
     companion object {
         val ANNOTATIONS: List<String> = listOf(
             Api::class, Input::class, Hidden::class, Restricted::class, Connection::class,
-            Action::class, EntityReference::class, Meta::class, Templated::class, Searchable::class,
+            Action::class, EntityReference::class, Meta::class, Templated::class, Searchable::class, ApiQuery::class, ApiSubscription::class,
         ).map { it.qualifiedName!! }
 
         /** `:economy` becomes `economy`, `:a:b` becomes `a-b`, the root project `root`. */

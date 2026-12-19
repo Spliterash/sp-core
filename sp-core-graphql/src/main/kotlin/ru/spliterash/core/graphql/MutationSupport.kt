@@ -4,7 +4,6 @@ import jakarta.persistence.EntityManager
 import jakarta.persistence.LockModeType
 import org.hibernate.Hibernate
 import org.hibernate.query.criteria.HibernateCriteriaBuilder
-import org.springframework.security.access.AccessDeniedException
 import ru.spliterash.core.annotations.BulkFailedException
 import ru.spliterash.core.annotations.BulkItemFailure
 import ru.spliterash.core.annotations.HasReferencesException
@@ -16,6 +15,11 @@ import ru.spliterash.core.data.entity.BaseEntity
 import ru.spliterash.core.graphql.api.BulkItemRef
 import ru.spliterash.core.graphql.api.ReferenceUse
 import ru.spliterash.core.graphql.api.Violations
+import ru.spliterash.core.annotations.EntityPermission
+import ru.spliterash.core.annotations.GlobalPermission
+import ru.spliterash.core.annotations.Permission
+import ru.spliterash.core.graphql.api.InputRef
+import ru.spliterash.core.security.policy.Access
 import ru.spliterash.core.security.policy.AccessPolicy
 import java.util.UUID
 
@@ -30,8 +34,18 @@ class MutationSupport(
     private val groups: ReferenceGroups,
     private val properties: ApiProperties,
 ) {
-    /** The record, or `NotFound`. */
-    fun <E : Any> load(type: Class<E>, typeName: String, id: UUID): E = entityManager.find(type, id) ?: throw NotFoundException(typeName, id)
+    /** The record, or `NotFound`: a record the caller cannot read is as good as missing. */
+    fun <E : Any> load(type: Class<E>, typeName: String, id: UUID): E = when (val access = policy.grant(Perms.read(typeName))) {
+        Access.None -> throw NotFoundException(typeName, id)
+        Access.Unconditional -> entityManager.find(type, id)
+        is Access.Conditional -> {
+            val cb = entityManager.criteriaBuilder
+            val query = cb.createQuery(type)
+            val root = query.from(type)
+            query.select(root).where(*listOfNotNull(cb.equal(root.get<UUID>(BaseEntity::id.name), id), policy.predicate(Perms.read(typeName), root, cb)).toTypedArray())
+            entityManager.createQuery(query).resultList.firstOrNull()
+        }
+    } ?: throw NotFoundException(typeName, id)
 
     /** `VersionConflict` unless the record still has the version the client saw. */
     fun checkVersion(typeName: String, id: UUID, actual: Int, expected: Int) {
@@ -43,13 +57,33 @@ class MutationSupport(
         if (!violations.isEmpty) throw ValidationFailedException(violations.toList())
     }
 
-    /** Refuses the operation (a plain GraphQL `FORBIDDEN`, never a member of a union) unless the policy allows it. */
-    fun authorize(entity: String, operation: String, record: Any?) {
-        if (!policy.allows(entity, operation, record)) throw AccessDeniedException("$entity.$operation is not allowed")
+    /** Refuses the operation unless some role gives [permission]: nothing is read for a caller that cannot succeed. */
+    fun requireGrant(permission: Permission) = policy.requireGrant(permission)
+
+    /** Refuses the operation (a plain GraphQL error, never a member of a union) unless the policy allows it on [entity]. */
+    fun <E : Any> check(permission: EntityPermission<E>, entity: E) = policy.check(permission, entity)
+
+    fun check(permission: GlobalPermission) = policy.check(permission)
+
+    /**
+     * `reference.notFound` for every id of an input the caller cannot read: it is the answer for an id that does not exist, so the
+     * response does not tell whether a hidden record is there.
+     */
+    fun requireReadable(refs: List<InputRef>, violations: Violations) {
+        for ((target, group) in refs.groupBy { it.target }) {
+            val ids = group.map { it.id }.toSet()
+            val descriptor = registry().entity(target)
+            val visible = visibleIds(descriptor.entityClass, target, ids)
+            group.filter { it.id !in visible }.forEach { violations.add(it.path, "reference.notFound", "the referenced record does not exist") }
+        }
     }
 
-    fun authorizeAction(action: String, record: Any?) {
-        if (!policy.allowsAction(action, record)) throw AccessDeniedException("$action is not allowed")
+    private fun visibleIds(type: Class<*>, typeName: String, ids: Set<UUID>): Set<UUID> {
+        val cb = entityManager.criteriaBuilder
+        val query = cb.createQuery(UUID::class.java)
+        val root = query.from(type)
+        query.select(root.get<UUID>(BaseEntity::id.name)).where(*listOfNotNull(root.get<UUID>(BaseEntity::id.name).`in`(ids), policy.predicate(Perms.read(typeName), root, cb)).toTypedArray())
+        return entityManager.createQuery(query).resultList.toSet()
     }
 
     fun persist(entity: Any) {

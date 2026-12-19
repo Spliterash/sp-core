@@ -1,0 +1,276 @@
+{
+ "format": 2,
+ "spCoreVersion": "@VERSION@",
+ "module": "fixture",
+ "declarations": [],
+ "entities": [
+  {
+   "name": "Account",
+   "class": "fx.Account",
+   "plural": "accounts",
+   "table": "account",
+   "mutations": [],
+   "bulk": false,
+   "searchable": [],
+   "referenced": true,
+   "audited": false,
+   "fields": [
+    {
+     "name": "id",
+     "type": {
+      "kind": "ID",
+      "name": "ID",
+      "class": "java.util.UUID",
+      "list": false,
+      "nullable": false
+     },
+     "input": false,
+     "required": true,
+     "connection": null,
+     "refTarget": null,
+     "acyclic": false,
+     "fk": null,
+     "restricted": false
+    },
+    {
+     "name": "nickname",
+     "type": {
+      "kind": "STRING",
+      "name": "String",
+      "class": "kotlin.String",
+      "list": false,
+      "nullable": false
+     },
+     "input": false,
+     "required": true,
+     "connection": null,
+     "refTarget": null,
+     "acyclic": false,
+     "fk": null,
+     "restricted": false
+    },
+    {
+     "name": "mail",
+     "type": {
+      "kind": "STRING",
+      "name": "String",
+      "class": "kotlin.String",
+      "list": false,
+      "nullable": true
+     },
+     "input": false,
+     "required": false,
+     "connection": null,
+     "refTarget": null,
+     "acyclic": false,
+     "fk": null,
+     "restricted": true
+    },
+    {
+     "name": "level",
+     "type": {
+      "kind": "INT",
+      "name": "Int",
+      "class": "kotlin.Int",
+      "list": false,
+      "nullable": false
+     },
+     "input": false,
+     "required": false,
+     "connection": null,
+     "refTarget": null,
+     "acyclic": false,
+     "fk": null,
+     "restricted": false
+    },
+    {
+     "name": "state",
+     "type": {
+      "kind": "ENUM",
+      "name": "AccountState",
+      "class": "fx.AccountState",
+      "list": false,
+      "nullable": false
+     },
+     "input": false,
+     "required": false,
+     "connection": null,
+     "refTarget": null,
+     "acyclic": false,
+     "fk": null,
+     "restricted": false
+    },
+    {
+     "name": "tags",
+     "type": {
+      "kind": "STRING",
+      "name": "String",
+      "class": "kotlin.String",
+      "list": true,
+      "nullable": false
+     },
+     "input": false,
+     "required": false,
+     "connection": null,
+     "refTarget": null,
+     "acyclic": false,
+     "fk": null,
+     "restricted": false
+    },
+    {
+     "name": "meta",
+     "type": {
+      "kind": "OBJECT",
+      "name": "Meta",
+      "class": "fx.Meta",
+      "list": false,
+      "nullable": true
+     },
+     "input": false,
+     "required": false,
+     "connection": null,
+     "refTarget": null,
+     "acyclic": false,
+     "fk": null,
+     "restricted": false
+    },
+    {
+     "name": "parent",
+     "type": {
+      "kind": "ENTITY",
+      "name": "Account",
+      "class": "fx.Account",
+      "list": false,
+      "nullable": true
+     },
+     "input": false,
+     "required": false,
+     "connection": null,
+     "refTarget": null,
+     "acyclic": false,
+     "fk": null,
+     "restricted": false
+    },
+    {
+     "name": "version",
+     "type": {
+      "kind": "INT",
+      "name": "Int",
+      "class": "kotlin.Int",
+      "list": false,
+      "nullable": false
+     },
+     "input": false,
+     "required": false,
+     "connection": null,
+     "refTarget": null,
+     "acyclic": false,
+     "fk": null,
+     "restricted": false
+    },
+    {
+     "name": "createdAt",
+     "type": {
+      "kind": "INSTANT",
+      "name": "Instant",
+      "class": "java.time.Instant",
+      "list": false,
+      "nullable": false
+     },
+     "input": false,
+     "required": true,
+     "connection": null,
+     "refTarget": null,
+     "acyclic": false,
+     "fk": null,
+     "restricted": false
+    },
+    {
+     "name": "updatedAt",
+     "type": {
+      "kind": "INSTANT",
+      "name": "Instant",
+      "class": "java.time.Instant",
+      "list": false,
+      "nullable": false
+     },
+     "input": false,
+     "required": true,
+     "connection": null,
+     "refTarget": null,
+     "acyclic": false,
+     "fk": null,
+     "restricted": false
+    }
+   ],
+   "constraints": []
+  }
+ ],
+ "enums": [
+  {
+   "name": "AccountState",
+   "class": "fx.AccountState",
+   "values": [
+    "ACTIVE",
+    "BANNED"
+   ]
+  }
+ ],
+ "json": [
+  {
+   "name": "Meta",
+   "class": "fx.Meta",
+   "poly": false,
+   "parent": null,
+   "fields": [
+    {
+     "name": "x",
+     "type": {
+      "kind": "STRING",
+      "name": "STRING",
+      "class": "kotlin.String",
+      "list": false,
+      "nullable": false
+     },
+     "input": false,
+     "required": false,
+     "connection": null,
+     "refTarget": null,
+     "acyclic": false,
+     "fk": null,
+     "restricted": false
+    }
+   ],
+   "subtypes": []
+  }
+ ],
+ "errors": [],
+ "actions": [],
+ "connections": [],
+ "references": [],
+ "dispatchers": [],
+ "filterOperations": [],
+ "queries": [],
+ "subscriptions": [],
+ "permissions": [
+  {
+   "key": "Account.read",
+   "type": "Account",
+   "operation": "read",
+   "conditional": true
+  },
+  {
+   "key": "Account.list",
+   "type": "Account",
+   "operation": "list",
+   "conditional": false
+  },
+  {
+   "key": "Account.fields.mail.read",
+   "type": "Account",
+   "operation": "fields.mail.read",
+   "conditional": true
+  }
+ ],
+ "operations": []
+}

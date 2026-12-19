@@ -13,6 +13,7 @@
 | [API: querying](api/querying.md) | filters, order, keyset and offset pages | ready |
 | [API: loading plan](api/loading.md) | statement counts, limits, introspection | ready |
 | [API: admin operations](api/admin-operations.md) | global search, bulk update, scheduled operations | ready |
+| [Permissions](security/permissions.md) | catalog, roles, conditions, closed fields, Keycloak, `app.insecure` | ready |
 | [Publishing](publishing.md) | Maven Central, Plugin Portal, secrets check | ready |
 
 ## Planned sections
@@ -21,6 +22,5 @@
 | --- | --- |
 | Entities and base classes | *planned*, change `sp-core-data` |
 | CRUD and input mapping | *planned*, change `sp-core-data` |
-| Permissions and roles | *planned*, change `sp-core-security` |
 | State machines | *planned*, change `sp-core-state-machine` |
 | Database migrations | *planned*, change `sp-core-migrations` |

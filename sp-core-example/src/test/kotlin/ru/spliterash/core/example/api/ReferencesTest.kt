@@ -9,7 +9,6 @@ import org.junit.jupiter.api.Test
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import ru.spliterash.core.graphql.ReferenceGroups
-import ru.spliterash.core.security.policy.AccessPolicy.Access
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -104,14 +103,14 @@ class ReferencesTest : ApiTest() {
 
     @Test
     fun `whereUsed hides ids of a type that is readable only under a condition, and is FORBIDDEN without a read right`() {
-        val category = seed { newCategory("c").also { c -> newProduct("a", 1, c); newProduct("b", 2, c) } }.id.toString()
-        policy.read("Product", Access.Conditional { true })
-        val hidden = graphql.execute(whereUsed, mapOf("type" to "ProductCategory", "id" to category))
-        assertThat(hidden.get("whereUsed.0.count")).isEqualTo(2)
-        assertThat(hidden.get("whereUsed.0.ids")).isNull()
+        val account = seed { newAccount("owner").also { a -> newSetting(a, "x"); newSetting(a, "y") } }.id.toString()
+        val (_, user) = account("default")
+        val hidden = user.execute(whereUsed, mapOf("type" to "Account", "id" to account))
+        val group = (hidden.get("whereUsed") as List<*>).map { it as Map<*, *> }.single { it["type"] == "AccountSetting" }
+        assertThat(group["count"]).isEqualTo(2)
+        assertThat(group["ids"]).isNull()
 
-        policy.read("ProductCategory", Access.None)
-        val forbidden = graphql.execute(whereUsed, mapOf("type" to "ProductCategory", "id" to category))
-        assertThat(forbidden.classification).isEqualTo("FORBIDDEN")
+        val forbidden = anonymous.execute(whereUsed, mapOf("type" to "Account", "id" to account))
+        assertThat(forbidden.classification).isEqualTo("UNAUTHORIZED")
     }
 }
