@@ -1,0 +1,44 @@
+interface ApiError {
+  code: String!
+  message: String!
+}
+
+input ChargeInput {
+  amount: Int!
+  walletId: ID!
+}
+
+union ChargeResult = Wallet | NoMoney | WalletNotFound
+
+interface CommonError implements ApiError {
+  code: String!
+  message: String!
+}
+
+interface DomainError implements ApiError {
+  code: String!
+  message: String!
+}
+
+type Mutation {
+  charge(input: ChargeInput!): ChargeResult!
+}
+
+type NoMoney implements ApiError & DomainError {
+  code: String!
+  message: String!
+}
+
+type Query {
+  _empty: Boolean
+}
+
+type Wallet {
+  balance: Int!
+  id: ID!
+}
+
+type WalletNotFound implements ApiError & CommonError {
+  code: String!
+  message: String!
+}

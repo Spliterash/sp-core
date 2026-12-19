@@ -1,0 +1,9 @@
+# className,typeName,code
+NoMoneyException,NoMoney,NO_MONEY
+HTTPTimeoutException,HTTPTimeout,HTTP_TIMEOUT
+Nested.Inner,Inner,INNER
+Outer$InnerException,Inner,INNER
+a.b.NotFoundException,NotFound,NOT_FOUND
+VersionConflictException,VersionConflict,VERSION_CONFLICT
+Exception,Exception,EXCEPTION
+Base64DecodeException,Base64Decode,BASE64_DECODE

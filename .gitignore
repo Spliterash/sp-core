@@ -1,0 +1,10 @@
+build/
+.gradle/
+.kotlin/
+.idea/
+*.iml
+local.properties
+.env*
+application-local*.yml
+*.gpg
+*.asc

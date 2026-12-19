@@ -1,0 +1,17 @@
+type Query {
+    _empty: Boolean
+}
+
+type Wallet {
+    id: ID!
+    balance: Int!
+}
+
+input ChargeInput {
+    walletId: ID!
+    amount: Int!
+}
+
+type Mutation {
+    charge(input: ChargeInput!): Wallet!
+}

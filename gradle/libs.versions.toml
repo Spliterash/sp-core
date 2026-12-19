@@ -1,0 +1,72 @@
+[versions]
+spring-boot = "4.2.1"
+# Kotlin 2.3.x is pinned on purpose: the Spring Boot BOM and kctfork pull newer ones, which spcore.kotlin-library overrides.
+kotlin = "2.3.21"
+ksp = "2.3.16"
+# 2.5.0 is compiled with Kotlin 2.5 and cannot be read by the 2.3 compiler.
+kotlinpoet = "2.4.0"
+# 0.12.x is the last kctfork line built against Kotlin 2.3 (0.13+ needs 2.4+, 0.16 needs 2.5).
+kctfork = "0.12.1"
+asm = "9.11.1"
+# Same minor as the graphql-java managed by the Spring Boot 4.2.1 BOM.
+graphql-java = "26.2"
+db-scheduler = "17.3.0"
+yavi = "0.18.3"
+junit = "6.1.3"
+dokka = "2.3.1"
+vanniktech-publish = "0.37.0"
+plugin-publish = "2.2.1"
+# Read by tests through the spcore.postgres.image system property.
+postgres-image = "postgres:17-alpine"
+
+[libraries]
+spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
+junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
+
+spring-boot-starter-data-jpa = { module = "org.springframework.boot:spring-boot-starter-data-jpa" }
+spring-boot-starter-jackson = { module = "org.springframework.boot:spring-boot-starter-jackson" }
+spring-boot-starter-security = { module = "org.springframework.boot:spring-boot-starter-security" }
+spring-boot-starter-oauth2-resource-server = { module = "org.springframework.boot:spring-boot-starter-oauth2-resource-server" }
+spring-boot-starter-graphql = { module = "org.springframework.boot:spring-boot-starter-graphql" }
+spring-boot-starter-websocket = { module = "org.springframework.boot:spring-boot-starter-websocket" }
+spring-boot-starter-actuator = { module = "org.springframework.boot:spring-boot-starter-actuator" }
+spring-boot-starter-opentelemetry = { module = "org.springframework.boot:spring-boot-starter-opentelemetry" }
+spring-boot-starter-test = { module = "org.springframework.boot:spring-boot-starter-test" }
+spring-boot-testcontainers = { module = "org.springframework.boot:spring-boot-testcontainers" }
+micrometer-registry-prometheus = { module = "io.micrometer:micrometer-registry-prometheus" }
+hibernate-envers = { module = "org.hibernate.orm:hibernate-envers" }
+flyway-core = { module = "org.flywaydb:flyway-core" }
+flyway-postgresql = { module = "org.flywaydb:flyway-database-postgresql" }
+postgresql = { module = "org.postgresql:postgresql" }
+jackson-module-kotlin = { module = "tools.jackson.module:jackson-module-kotlin" }
+# Jackson 2 is only here to prove it cannot hijack Hibernate JSON mapping (version from the Boot BOM).
+jackson2-databind = { module = "com.fasterxml.jackson.core:jackson-databind" }
+testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql" }
+testcontainers-junit = { module = "org.testcontainers:testcontainers-junit-jupiter" }
+db-scheduler = { module = "com.github.kagkarlsson:db-scheduler-spring-boot-4-starter", version.ref = "db-scheduler" }
+yavi = { module = "am.ik.yavi:yavi", version.ref = "yavi" }
+
+ksp-api = { module = "com.google.devtools.ksp:symbol-processing-api", version.ref = "ksp" }
+kotlinpoet = { module = "com.squareup:kotlinpoet", version.ref = "kotlinpoet" }
+kotlinpoet-ksp = { module = "com.squareup:kotlinpoet-ksp", version.ref = "kotlinpoet" }
+kctfork-core = { module = "dev.zacsweers.kctfork:core", version.ref = "kctfork" }
+kctfork-ksp = { module = "dev.zacsweers.kctfork:ksp", version.ref = "kctfork" }
+asm = { module = "org.ow2.asm:asm", version.ref = "asm" }
+asm-tree = { module = "org.ow2.asm:asm-tree", version.ref = "asm" }
+asm-analysis = { module = "org.ow2.asm:asm-analysis", version.ref = "asm" }
+graphql-java = { module = "com.graphql-java:graphql-java", version.ref = "graphql-java" }
+
+# Gradle plugins used as dependencies of build-logic and of the sp-core plugin.
+kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
+kotlin-allopen = { module = "org.jetbrains.kotlin:kotlin-allopen", version.ref = "kotlin" }
+kotlin-noarg = { module = "org.jetbrains.kotlin:kotlin-noarg", version.ref = "kotlin" }
+ksp-gradle-plugin = { module = "com.google.devtools.ksp:symbol-processing-gradle-plugin", version.ref = "ksp" }
+dokka-gradle-plugin = { module = "org.jetbrains.dokka:dokka-gradle-plugin", version.ref = "dokka" }
+vanniktech-publish-plugin = { module = "com.vanniktech:gradle-maven-publish-plugin", version.ref = "vanniktech-publish" }
+
+[plugins]
+spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }
+dokka = { id = "org.jetbrains.dokka", version.ref = "dokka" }
+plugin-publish = { id = "com.gradle.plugin-publish", version.ref = "plugin-publish" }

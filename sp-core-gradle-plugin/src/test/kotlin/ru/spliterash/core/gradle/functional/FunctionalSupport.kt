@@ -1,0 +1,107 @@
+@file:OptIn(org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi::class)
+
+package ru.spliterash.core.gradle.functional
+
+import com.tschuchort.compiletesting.KotlinCompilation
+import com.tschuchort.compiletesting.SourceFile
+import org.gradle.testkit.runner.BuildResult
+import org.gradle.testkit.runner.GradleRunner
+import org.junit.jupiter.api.Assertions.assertEquals
+import ru.spliterash.core.gradle.SpCoreVersion
+import ru.spliterash.core.gradle.analysis.Fixtures
+import java.io.File
+import java.nio.file.Files
+import java.util.jar.JarEntry
+import java.util.jar.JarOutputStream
+
+/**
+ * A throw-away Maven repository with real sp-core artifacts for TestKit projects: the annotations (compiled from the
+ * sources of sp-core-annotations) and the processor (compiled from the sources of sp-core-ksp), both at the plugin's version.
+ */
+internal object LocalRepo {
+    private const val GROUP_PATH = "io/github/spliterash/spcore"
+
+    val dir: File by lazy {
+        val repo = Files.createTempDirectory("spcore-repo").toFile()
+        val version = SpCoreVersion.VALUE
+        publish(repo, "sp-core-annotations", version, jar(Fixtures.base) { it.startsWith("ru/spliterash/core/annotations/") }, emptyList())
+        publish(
+            repo, "sp-core-ksp", version, jar(compileProcessor()) { true },
+            listOf("io.github.spliterash.spcore:sp-core-annotations:$version", "com.google.devtools.ksp:symbol-processing-api:${System.getProperty("spcore.kspVersion")}"),
+        )
+        repo
+    }
+
+    private fun compileProcessor(): File {
+        val main = File(System.getProperty("spcore.kspSrc"))
+        val kspApi = System.getProperty("java.class.path").split(File.pathSeparator).map(::File).first { it.name.startsWith("symbol-processing-api") }
+        val compilation = KotlinCompilation().apply {
+            sources = File(main, "kotlin").walkTopDown().filter { it.extension == "kt" }.map { SourceFile.kotlin(it.name, it.readText()) }.toList()
+            classpaths = listOf(Fixtures.base, kspApi)
+            inheritClassPath = false
+            workingDir = Files.createTempDirectory("spcore-processor").toFile()
+        }
+        val result = compilation.compile()
+        assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
+        File(main, "resources").copyRecursively(result.outputDirectory, overwrite = true)
+        return result.outputDirectory
+    }
+
+    private fun publish(repo: File, name: String, version: String, jar: File, dependencies: List<String>) {
+        val dir = File(repo, "$GROUP_PATH/$name/$version").apply { mkdirs() }
+        jar.copyTo(File(dir, "$name-$version.jar"))
+        val deps = dependencies.joinToString("") {
+            val (g, a, v) = it.split(":")
+            "<dependency><groupId>$g</groupId><artifactId>$a</artifactId><version>$v</version></dependency>"
+        }
+        File(dir, "$name-$version.pom").writeText(
+            "<project><modelVersion>4.0.0</modelVersion><groupId>io.github.spliterash.spcore</groupId><artifactId>$name</artifactId>" +
+                "<version>$version</version><dependencies>$deps</dependencies></project>",
+        )
+    }
+
+    fun jar(dir: File, accept: (String) -> Boolean): File {
+        val jar = Files.createTempFile("spcore-fixture", ".jar").toFile()
+        JarOutputStream(jar.outputStream()).use { out ->
+            dir.walkTopDown().filter { it.isFile }.forEach { f ->
+                val path = f.relativeTo(dir).invariantSeparatorsPath
+                if (accept(path)) {
+                    out.putNextEntry(JarEntry(path))
+                    out.write(f.readBytes())
+                    out.closeEntry()
+                }
+            }
+        }
+        return jar
+    }
+}
+
+/** A Gradle project on disk, built with the plugin under test and the [LocalRepo]. */
+internal class TestProject(val dir: File = Files.createTempDirectory("spcore-project").toFile()) {
+    fun file(path: String, content: String): TestProject {
+        File(dir, path).apply { parentFile.mkdirs() }.writeText(content.trimIndent() + "\n")
+        return this
+    }
+
+    fun settings(vararg modules: String): TestProject {
+        file("settings.gradle.kts", "pluginManagement { repositories { gradlePluginPortal(); mavenCentral() } }\n" +
+            "dependencyResolutionManagement { repositories { maven(url = uri(\"${LocalRepo.dir.toURI()}\")); mavenCentral() } }\n" +
+            "rootProject.name = \"app\"\n" + modules.joinToString("\n") { "include(\"$it\")" })
+        file("gradle.properties", "org.gradle.jvmargs=-Xmx1g\norg.gradle.java.installations.auto-download=false\norg.gradle.java.installations.auto-detect=false\n")
+        return this
+    }
+
+    private fun runner(vararg args: String) = GradleRunner.create()
+        .withProjectDir(dir).withPluginClasspath().withArguments(*args, "--stacktrace", "--console=plain")
+        .withTestKitDir(File(System.getProperty("java.io.tmpdir"), "spcore-testkit"))
+
+    fun build(vararg args: String): BuildResult = runner(*args).build()
+    fun buildAndFail(vararg args: String): BuildResult = runner(*args).buildAndFail()
+}
+
+internal object LocalJars {
+    val stubs: File by lazy { LocalRepo.jar(Fixtures.stubs) { true } }
+
+    /** Build-script line that puts the Spring annotation stubs on the classpath as an opaque file dependency. */
+    val stubsDependency: String get() = "implementation(files(\"${stubs.invariantSeparatorsPath}\"))"
+}
