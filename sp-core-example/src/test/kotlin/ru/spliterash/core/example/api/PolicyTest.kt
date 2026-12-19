@@ -31,7 +31,7 @@ class PolicyTest : ApiTest() {
     @Test
     fun `a global action without the grant is FORBIDDEN`() {
         val (_, user) = account("default")
-        val result = user.execute("mutation { chargeWallet(walletId: \"${java.util.UUID.randomUUID()}\", amount: 1) { __typename } }")
+        val result = user.execute("mutation { chargeWallet(id: \"${java.util.UUID.randomUUID()}\", amount: 1) { __typename } }")
         assertThat(result.classification).isEqualTo("FORBIDDEN")
         assertThat(result.extension("permission")).isEqualTo("global.chargeWallet")
     }

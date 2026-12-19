@@ -56,9 +56,9 @@ class ${instance}Hooks(private val stale: $RT.TemplateStaleness) : ru.spliterash
 }
 
 @org.springframework.stereotype.Component
-class ${instance}Rules(private val definition: ${t.fqn}) {
+class ${instance}Rules(private val definition: ${t.fqn}, private val store: $RT.TemplateStore) {
     fun violations(entity: $instance): List<ru.spliterash.core.annotations.Violation> =
-        definition.violations(entity.params).map { it.copy(path = listOf("params") + it.path) }
+        definition.violations(entity.params, store.settings(store.registry["$n"]) as ${t.settingsFqn}).map { it.copy(path = listOf("params") + it.path) }
 }
 
 /** A change of the settings makes the applied instances of the template stale. */

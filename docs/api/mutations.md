@@ -42,6 +42,12 @@ the product mutations and in no other entity's.
 call. Without the right the answer is `FORBIDDEN` and the function is not called. A function of `GlobalActions` becomes a
 mutation without an id. `Unit` returns `BooleanValue`, a scalar `<Scalar>Value { value }`, an entity the entity.
 
+## Actions without the mutation transaction
+
+`@Action(transactional = false)` on a function of `GlobalActions` runs it with no transaction open (the call happens in `Propagation.NEVER` conditions): for an
+operation that must call an external service between two committed steps (a payment provider). The action opens its own short transactions
+(`TransactionTemplate`); the runtime does not translate version conflicts for it and does not flush after it. An entity action is always transactional.
+
 ## Access
 
 `AccessPolicy` (sp-core-security) is the extension point: `read`, `allows(entity, operation, record)`, `allowsAction`, `field`. The default is

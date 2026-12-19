@@ -278,7 +278,7 @@ class TemplatedService(
         } catch (e: JacksonException) {
             invalid(listOf(field), "invalid", "the value does not fit ${segments.joinToString(".")}")
         }
-        val rules = if (settings) info.definition.settingsViolations(changed) else info.definition.violations(changed)
+        val rules = if (settings) info.definition.settingsViolations(changed) else info.definition.violations(changed, store.settings(info))
         if (rules.isNotEmpty()) throw ValidationFailedException(rules.map { it.copy(path = listOf(segments.first()) + it.path) })
         if (settings) {
             (owner as TemplateSettings).setSettingsValue(changed)

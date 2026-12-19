@@ -110,6 +110,7 @@ grants:
     read: true
   Wallet:
     actions:
+      configure: true
       zeroing: true
     create: true
     list: true

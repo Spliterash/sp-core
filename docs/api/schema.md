@@ -37,7 +37,7 @@ generated model.
 
 ## Handwritten fields and directives
 
-- A `@SchemaMapping`, `@BatchMapping`, `@QueryMapping` or `@MutationMapping` method that no `.graphqls` fragment declares is added to the schema by the build. Types and nullability come from the Kotlin signature (`Foo?` is nullable, `List<Foo>` is `[Foo!]`, `Mono`/`CompletableFuture`/`Optional` are unwrapped); only `@Argument` parameters become arguments. A field declared in a fragment wins.
+- A `@SchemaMapping`, `@BatchMapping`, `@QueryMapping`, `@MutationMapping` or `@SubscriptionMapping` method that no `.graphqls` fragment declares is added to the schema by the build; `Flux`/`Publisher` of a subscription are unwrapped, and the signature of a `@SubscriptionMapping` handler replaces the argument-less field that `@ApiSubscription` generates. Types and nullability come from the Kotlin signature (`Foo?` is nullable, `List<Foo>` is `[Foo!]`, `Mono`/`CompletableFuture`/`Optional` are unwrapped); only `@Argument` parameters become arguments. A field declared in a fragment wins.
 - A module adds its own directives with a `ru.spliterash.core.ksp.SchemaDirectiveContributor` (ServiceLoader, on the `ksp` configuration): it returns directive definitions and where they apply (`Type`, `Type.field`, `Type.field(arg)`). The built-in `@input`, `@ref`, `@searchable` and `@restricted` are generated the same way.
 - `build/sp-core/error-inference.txt` shows, for every operation, the errors it can return and the call chain that leads to each throw. A call with more than 8 possible targets is listed under `wide calls` and warned about.
 - To-one reference fields of an entity are nullable in the output: a row whose target the caller may not read is `FORBIDDEN` for that field only.

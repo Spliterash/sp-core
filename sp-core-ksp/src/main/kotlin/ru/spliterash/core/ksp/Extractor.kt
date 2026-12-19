@@ -542,14 +542,17 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
                 val params = fn.parameters.drop(if (entityName != null) 1 else 0).map { p ->
                     val t = p.type.resolve()
                     val ref = try { typeOf(t, where, t.isMarkedNullable) } catch (e: ApiModelException) { fail(where, "the parameter '${p.name?.asString()}' cannot be expressed in GraphQL: ${e.message}") }
-                    if (ref.kind in setOf(Kind.OBJECT, Kind.POLY, Kind.ENTITY)) fail(where, "the parameter '${p.name?.asString()}' has a type that cannot be an action argument (only scalars, enums and lists of them)")
+                    if (ref.kind in setOf(Kind.POLY, Kind.ENTITY)) fail(where, "the parameter '${p.name?.asString()}' has a type that cannot be an action argument (only scalars, enums, data classes and lists of them)")
                     ActionParam(p.name!!.asString(), ref)
                 }
                 val rt = fn.returnType!!.resolve()
                 val result0 = if (rt.declaration.qualifiedName?.asString() == "kotlin.Unit") null
                     else typeOf(rt, where, rt.isMarkedNullable).also { if (it.kind in setOf(Kind.OBJECT, Kind.POLY)) fail(where, "an action returns Unit, a scalar, an enum or an @Api entity") }
-                val name = fn.annotation("Action")!!.string("name").ifEmpty { fn.simpleName.asString() }
-                result += ActionModel(c.simpleName.asString(), c.qualifiedName!!.asString(), name, fn.simpleName.asString(), entityName, params, result0)
+                val action = fn.annotation("Action")!!
+                val name = action.string("name").ifEmpty { fn.simpleName.asString() }
+                val transactional = action.arg("transactional") as? Boolean ?: true
+                if (!transactional && entityName != null) fail(where, "an action of an entity is always transactional: it loads the entity; only a global action can be @Action(transactional = false)")
+                result += ActionModel(c.simpleName.asString(), c.qualifiedName!!.asString(), name, fn.simpleName.asString(), entityName, params, result0, transactional = transactional)
             }
         }
         return result.sortedWith(compareBy({ it.entity ?: "" }, { it.name }))

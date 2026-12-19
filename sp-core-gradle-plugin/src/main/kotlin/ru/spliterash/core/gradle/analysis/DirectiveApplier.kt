@@ -10,6 +10,7 @@ import graphql.language.InputObjectTypeDefinition
 import graphql.language.InputValueDefinition
 import graphql.language.InterfaceTypeDefinition
 import graphql.language.ObjectTypeDefinition
+import graphql.language.ObjectTypeExtensionDefinition
 import graphql.language.SDLExtensionDefinition
 import graphql.language.TypeDefinition
 import graphql.language.UnionTypeDefinition
@@ -73,7 +74,15 @@ internal object DirectiveApplier {
         }
         fun input(f: InputValueDefinition) = if (f.name == member) f.transform { it.directive(directive) }.also { hit() } else f
         return when (d) {
-            is ObjectTypeDefinition -> d.transform { b -> b.fieldDefinitions(d.fieldDefinitions.map(::field)) }
+            is ObjectTypeDefinition -> {
+                val fields = d.fieldDefinitions.map(::field)
+                when {
+                    // An extension stays an extension, and one without the member is not touched at all.
+                    fields.indices.all { fields[it] === d.fieldDefinitions[it] } -> d
+                    d is ObjectTypeExtensionDefinition -> d.transformExtension { b -> b.fieldDefinitions(fields) }
+                    else -> d.transform { b -> b.fieldDefinitions(fields) }
+                }
+            }
             is InterfaceTypeDefinition -> d.transform { b -> b.definitions(d.fieldDefinitions.map(::field)) }
             is InputObjectTypeDefinition -> d.transform { b -> b.inputValueDefinitions(d.inputValueDefinitions.map(::input)) }
             is EnumTypeDefinition -> d.transform { b ->

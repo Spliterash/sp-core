@@ -55,7 +55,8 @@ internal object SchemaAssembler {
         directives: List<Pair<String, String>> = emptyList(),
     ): String {
         val problems = ArrayList<String>()
-        val definitions = DirectiveApplier.apply(merge(fragments, problems) + mappingDefinitions(mappings, merge(fragments, ArrayList())), directives, problems)
+        val merged = withSubscriptionArguments(merge(fragments, problems), mappings)
+        val definitions = DirectiveApplier.apply(merged + mappingDefinitions(mappings, merged), directives, problems)
         if (problems.isNotEmpty()) throw SpCoreAnalysisException(problems.joinToString("\n"))
 
         val mutation = foldMutation(definitions)
@@ -95,6 +96,24 @@ internal object SchemaAssembler {
         return SchemaPrinter(PRINT_OPTIONS).print(schema).trim() + "\n"
     }
 
+    /**
+     * `@ApiSubscription` declares `name: Entity!` without arguments; the handler's `@SubscriptionMapping` signature is what the client
+     * calls, so its field (with the arguments) replaces the generated one.
+     */
+    private fun withSubscriptionArguments(definitions: List<Definition<*>>, mappings: List<MappingField>): List<Definition<*>> {
+        val own = mappings.filter { it.parent == "Subscription" }.associateBy { it.name }
+        if (own.isEmpty()) return definitions
+        return definitions.map { d ->
+            if (d !is ObjectTypeDefinition || d is SDLExtensionDefinition || d.name != "Subscription") d
+            else d.transform { b ->
+                b.fieldDefinitions(d.fieldDefinitions.map { f ->
+                    val mapping = own[f.name] ?: return@map f
+                    (Parser().parseDocument("extend type Subscription {\n  ${mapping.sdl}\n}").definitions.single() as ObjectTypeDefinition).fieldDefinitions.single()
+                })
+            }
+        }
+    }
+
     /** Fields of handwritten mapping methods that no fragment declares yet; a declared field wins. */
     private fun mappingDefinitions(mappings: List<MappingField>, declared: List<Definition<*>>): List<Definition<*>> {
         val known = declared.filterIsInstance<ObjectTypeDefinition>().flatMap { t -> t.fieldDefinitions.map { t.name to it.name } }.toSet()
@@ -115,7 +134,8 @@ internal object SchemaAssembler {
         for (fragment in fragments.sortedWith(compareBy({ it.origin }, { it.name }))) {
             val where = "${fragment.name} (${fragment.origin})"
             val document = try {
-                Parser().parseDocument(fragment.text)
+                // Схема приложения одним фрагментом легко превышает 15 000 токенов запросного разбора.
+                Parser().parseDocument(graphql.parser.ParserEnvironment.newParserEnvironment().document(fragment.text).parserOptions(graphql.parser.ParserOptions.getDefaultSdlParserOptions()).build())
             } catch (e: InvalidSyntaxException) {
                 problems += "Cannot parse $where: ${e.message}"
                 continue

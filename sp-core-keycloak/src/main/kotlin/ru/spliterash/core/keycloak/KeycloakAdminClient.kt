@@ -14,7 +14,15 @@ import org.springframework.web.client.RestClientException
 import java.util.UUID
 
 /** A user of the realm, as far as sp-core needs it. */
-data class KeycloakUser(val id: UUID, val username: String?, val email: String?, val firstName: String?, val lastName: String?)
+data class KeycloakUser(
+    val id: UUID,
+    val username: String?,
+    val email: String?,
+    val firstName: String?,
+    val lastName: String?,
+    /** User attributes of the realm (a registration field such as a referral code lands here). */
+    val attributes: Map<String, List<String>> = emptyMap(),
+)
 
 /** Keycloak could not answer: no connection, a timeout or a server error. A missing user is not an error. */
 class KeycloakUnavailableException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
@@ -52,7 +60,7 @@ class RestKeycloakAdminClient(private val admin: KeycloakProperties.Admin) : Key
 
     override fun findUser(id: UUID): KeycloakUser? = try {
         client.get().uri("/users/{id}", id).retrieve().body(UserRepresentation::class.java)?.let {
-            KeycloakUser(id, it.username, it.email, it.firstName, it.lastName)
+            KeycloakUser(id, it.username, it.email, it.firstName, it.lastName, it.attributes.orEmpty())
         }
     } catch (e: HttpClientErrorException) {
         if (e.statusCode == HttpStatus.NOT_FOUND) null else throw KeycloakUnavailableException("Keycloak refused the request: " + e.statusCode, e)
@@ -68,6 +76,7 @@ class RestKeycloakAdminClient(private val admin: KeycloakProperties.Admin) : Key
         var email: String? = null
         var firstName: String? = null
         var lastName: String? = null
+        var attributes: Map<String, List<String>>? = null
     }
 
     private companion object {

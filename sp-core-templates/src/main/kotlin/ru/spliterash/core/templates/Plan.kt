@@ -91,6 +91,7 @@ class TemplatePlanner(private val entityManager: EntityManager, private val stor
             is NodeValue.Literal -> v.value
             is NodeValue.Lookup -> resolved[v]
             is NodeValue.NodeRef -> "ref:${v.key}"
+            is NodeValue.Derived -> linked[v.key]?.let(v.transform) ?: "ref:${v.key}"
         }
         fun missing(node: Node) = (node.values.values + node.metas.values.flatMap { it.values.values }).any { it is NodeValue.Lookup && resolved[it] == null }
 
@@ -181,6 +182,7 @@ class TemplatePlanner(private val entityManager: EntityManager, private val stor
             ?: throw TemplateGraphException(instance.template, "no ${value.type.simpleName} for ${value.criteria}")
         is NodeValue.NodeRef -> store.registry[instance.template].generates.firstNotNullOfOrNull { store.linked(instance, it.java)[value.key] }
             ?: throw TemplateGraphException(instance.template, "no entity for the node ${value.key}")
+        is NodeValue.Derived -> value.transform(resolve(instance, NodeValue.NodeRef(value.key))!!)
     }
 
     private fun metaTypeName(type: Class<*>) = manifest.entities.firstOrNull { it.className == type.name }?.name ?: type.simpleName

@@ -16,8 +16,12 @@ private val SPRING_STUBS = listOf("""
     annotation class MutationMapping(val name: String = "", val value: String = "")
     annotation class SchemaMapping(val field: String = "", val value: String = "", val typeName: String = "")
     annotation class QueryMapping(val name: String = "", val value: String = "")
+    annotation class SubscriptionMapping(val name: String = "", val value: String = "")
     annotation class BatchMapping(val field: String = "", val value: String = "", val typeName: String = "")
     annotation class Argument(val name: String = "", val value: String = "")
+""".trimIndent(), """
+    package reactor.core.publisher
+    class Flux<T> { companion object { fun <T> empty(): Flux<T> = Flux() } }
 """.trimIndent(), """
     package org.springframework.context.event
     annotation class EventListener

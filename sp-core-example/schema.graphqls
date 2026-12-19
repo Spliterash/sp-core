@@ -237,6 +237,8 @@ interface CommonError implements ApiError {
   message: String!
 }
 
+union ConfigureWalletResult = Wallet | NotFound | ValidationFailed | VersionConflict
+
 input CreateAccountBanInput {
   accountId: ID! @ref(type : "Account")
   active: Boolean
@@ -546,7 +548,8 @@ type Mutation {
   bulkUpdateProductCategory(input: UpdateProductCategoryInput!, items: [BulkItemInput!]!): BulkUpdateProductCategoryResult!
   bulkUpdateShopTier(input: UpdateShopTierInput!, items: [BulkItemInput!]!): BulkUpdateShopTierResult!
   cancelScheduledOperation(expectedVersion: Int!, id: ID!): CancelScheduledOperationResult!
-  chargeWallet(amount: Int!, walletId: ID!): ChargeWalletResult!
+  chargeWallet(amount: Int!, id: ID!): ChargeWalletResult!
+  configureWallet(expectedVersion: Int, id: ID!, settings: WalletSettingsInput!): ConfigureWalletResult!
   createAccount(input: CreateAccountInput!): CreateAccountResult!
   createAccountBan(input: CreateAccountBanInput!): CreateAccountBanResult!
   createAccountSetting(input: CreateAccountSettingInput!): CreateAccountSettingResult!
@@ -2171,6 +2174,7 @@ input WalletOrder @oneOf {
 }
 
 enum WalletPermission {
+  ACTIONS_CONFIGURE
   ACTIONS_ZEROING
   CREATE
   LIST
@@ -2179,7 +2183,20 @@ enum WalletPermission {
 
 type WalletSettings {
   currency: String!
+  map: String
+  path: String
+  raw: String
   title: String!
+  v: String
+}
+
+input WalletSettingsInput {
+  currency: String!
+  map: String
+  path: String
+  raw: String
+  title: String!
+  v: String
 }
 
 union ZeroingWalletResult = Wallet | NotFound | ValidationFailed | VersionConflict

@@ -10,7 +10,7 @@ internal class MappingField(val parent: String, val name: String, val arguments:
 }
 
 /**
- * Finds `@SchemaMapping`, `@BatchMapping`, `@QueryMapping` and `@MutationMapping` methods and describes them as schema fields:
+ * Finds `@SchemaMapping`, `@BatchMapping`, `@QueryMapping`, `@MutationMapping` and `@SubscriptionMapping` methods and describes them as schema fields:
  * the result type and the `@Argument` parameters with the nullability that only the Kotlin metadata knows.
  */
 internal object MappingReader {
@@ -19,6 +19,7 @@ internal object MappingReader {
     private const val BATCH = PKG + "BatchMapping;"
     private const val QUERY = PKG + "QueryMapping;"
     private const val MUTATION = PKG + "MutationMapping;"
+    private const val SUBSCRIPTION = PKG + "SubscriptionMapping;"
     private const val ARGUMENT = PKG + "Argument;"
 
     private val SCALARS = mapOf(
@@ -27,6 +28,9 @@ internal object MappingReader {
     )
     private val LISTS = setOf("kotlin.collections.List", "kotlin.collections.Collection", "kotlin.collections.Set", "kotlin.collections.Iterable", "java.util.List", "java.util.Collection")
     private val WRAPPERS = setOf("reactor.core.publisher.Mono", "java.util.concurrent.CompletableFuture", "java.util.Optional")
+
+    /** A stream of events: each event is a value of the element type, so its nullability stays. */
+    private val STREAMS = setOf("reactor.core.publisher.Flux", "org.reactivestreams.Publisher")
 
     fun read(index: ClassIndex, model: ApiModel): List<MappingField> {
         val names = HashMap<String, String>().apply {
@@ -41,7 +45,7 @@ internal object MappingReader {
 
     private fun field(c: ClassNode, m: MethodNode, names: Map<String, String>): MappingField? {
         val annotations = m.visibleAnnotations.orEmpty()
-        val mapping = annotations.firstOrNull { it.desc in setOf(SCHEMA, BATCH, QUERY, MUTATION) } ?: return null
+        val mapping = annotations.firstOrNull { it.desc in setOf(SCHEMA, BATCH, QUERY, MUTATION, SUBSCRIPTION) } ?: return null
         val where = c.name.replace('/', '.') + "." + m.name
         val function = KotlinSignatures.function(c, m.name, m.desc)
             ?: throw SpCoreAnalysisException("$where: @${mapping.desc.substringAfterLast('/').removeSuffix(";")} on a method without Kotlin metadata; declare its field in a .graphqls fragment")
@@ -50,6 +54,7 @@ internal object MappingReader {
         val parent = when (mapping.desc) {
             QUERY -> "Query"
             MUTATION -> "Mutation"
+            SUBSCRIPTION -> "Subscription"
             else -> mapping.string("typeName") ?: classMapping?.string("typeName") ?: sourceType(mapping.desc, function, names)
                 ?: throw SpCoreAnalysisException("$where: the parent type of $name is unknown; set typeName")
         }
@@ -75,6 +80,7 @@ internal object MappingReader {
     }
 
     private fun graphql(t: KType, names: Map<String, String>, where: String, what: String): String {
+        if (t.className in STREAMS) return graphql(t.arguments.firstOrNull() ?: t, names, where, what)
         if (t.className in WRAPPERS) return graphql(t.arguments.firstOrNull() ?: t, names, where, what).removeSuffix("!")
         val base = when {
             t.className in LISTS -> "[" + graphql(t.arguments.single(), names, where, what) + "]"

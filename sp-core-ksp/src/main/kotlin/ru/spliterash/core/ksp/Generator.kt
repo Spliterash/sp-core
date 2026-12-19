@@ -204,7 +204,8 @@ object Generator {
     // ---- crud
 
     private fun crud(e: EntityModel, s: String, json: Map<String, JsonModel>, hasIncoming: Boolean): String {
-        if (e.mutations.isEmpty()) return ""
+        // The descriptor of a meta (no CRUD of its own) still collects references of its JSON fields.
+        if (e.mutations.isEmpty()) return references(e, s, json)
         val type = "\"${e.name}\""
         val perms = "${s}Permissions"
         val deps = buildList {
@@ -342,22 +343,22 @@ object Generator {
         val s = simple(m.fqn)
         val b = StringBuilder(header(m.fqn))
         b.append("object ${s}Json {\n")
-        b.append("    fun decode(raw: Any, path: List<String>, v: $RT.Violations): ${m.fqn}? {\n")
-        b.append("        val map = $RT.Decode.map(raw, path, v) ?: return null\n")
+        b.append("    fun decode(__raw: Any, __path: List<String>, __v: $RT.Violations): ${m.fqn}? {\n")
+        b.append("        val __map = $RT.Decode.map(__raw, __path, __v) ?: return null\n")
         if (m.poly) {
-            b.append("        val entries = map.entries.filter { it.value != null }\n")
-            b.append("        if (entries.size != 1) { v.add(path, \"oneOf\", \"exactly one of ${m.subtypes.joinToString { it.key }} must be set\"); return null }\n")
+            b.append("        val entries = __map.entries.filter { it.value != null }\n")
+            b.append("        if (entries.size != 1) { __v.add(__path, \"oneOf\", \"exactly one of ${m.subtypes.joinToString { it.key }} must be set\"); return null }\n")
             b.append("        val key = entries.single().key as String\n        val value = entries.single().value!!\n        return when (key) {\n")
-            for (sub in m.subtypes) b.append("            \"${sub.key}\" -> ${codecName(sub.fqn)}.decode(value, path + key, v)\n")
-            b.append("            else -> { v.add(path + key, \"unknown\", \"unknown variant\"); null }\n        }\n    }\n")
+            for (sub in m.subtypes) b.append("            \"${sub.key}\" -> ${codecName(sub.fqn)}.decode(value, __path + key, __v)\n")
+            b.append("            else -> { __v.add(__path + key, \"unknown\", \"unknown variant\"); null }\n        }\n    }\n")
         } else {
-            b.append("        val before = v.size\n")
+            b.append("        val __before = __v.size\n")
             for (f in m.fields) {
-                val p = "path + \"${f.name}\""
-                if (f.type.nullable) b.append("        val ${f.name} = ($RT.Decode.patch(map, \"${f.name}\", $p, true, v, ${converter(f.type)}) as? $AN.Patch.Set<${f.type.copy(nullable = false).kotlin}?>)?.value\n")
-                else b.append("        val ${f.name} = $RT.Decode.required(map, \"${f.name}\", $p, v, ${converter(f.type)})\n")
+                val p = "__path + \"${f.name}\""
+                if (f.type.nullable) b.append("        val ${f.name} = ($RT.Decode.patch(__map, \"${f.name}\", $p, true, __v, ${converter(f.type)}) as? $AN.Patch.Set<${f.type.copy(nullable = false).kotlin}?>)?.value\n")
+                else b.append("        val ${f.name} = $RT.Decode.required(__map, \"${f.name}\", $p, __v, ${converter(f.type)})\n")
             }
-            b.append("        if (v.size != before) return null\n        return ${m.fqn}(\n")
+            b.append("        if (__v.size != __before) return null\n        return ${m.fqn}(\n")
             for (f in m.fields) b.append("            ${f.name} = ${f.name}${if (f.type.nullable) "" else "!!"},\n")
             b.append("        )\n    }\n")
         }
@@ -452,16 +453,17 @@ object Generator {
             }
             b.append("        support.requireValid(violations)\n")
             val call = "actions.${a.function}(" + (listOfNotNull(if (a.entity != null) "entity" else null) + a.params.map { if (it.type.nullable) it.name else "${it.name}!!" }).joinToString() + ")"
+            val flush = if (a.transactional) "        support.flush()\n" else ""
             when {
-                a.result == null -> b.append("        $call\n        support.flush()\n        return ${if (a.entity != null) "entity" else "$RT.ScalarValue(\"Boolean\", true)"}\n")
-                a.result.kind == Kind.ENTITY -> b.append("        val result = $call\n        support.flush()\n        return result\n")
-                else -> b.append("        val result = $call\n        support.flush()\n        return $RT.ScalarValue(\"${scalarValueType(a.result)}\", ${if (a.result.kind == Kind.ENUM) "result?.name" else "result"})\n")
+                a.result == null -> b.append("        $call\n${flush}        return ${if (a.entity != null) "entity" else "$RT.ScalarValue(\"Boolean\", true)"}\n")
+                a.result.kind == Kind.ENTITY -> b.append("        val result = $call\n${flush}        return result\n")
+                else -> b.append("        val result = $call\n${flush}        return $RT.ScalarValue(\"${scalarValueType(a.result)}\", ${if (a.result.kind == Kind.ENUM) "result?.name" else "result"})\n")
             }
             b.append("    }\n\n")
         }
         b.append("    override val operations: List<$RT.ActionOperation> = listOf(\n")
         for (a in actions) {
-            b.append("        object : $RT.ActionOperation(\"${actionField(a)}\", ${a.entity?.let { "\"$it\"" } ?: "null"}) {\n            override fun invoke(id: java.util.UUID?, expectedVersion: Int?, args: Map<String, Any?>): Any = ${a.function}(${if (a.entity != null) "id!!" else "id"}, expectedVersion, args)\n        },\n")
+            b.append("        object : $RT.ActionOperation(\"${actionField(a)}\", ${a.entity?.let { "\"$it\"" } ?: "null"}, ${a.transactional}) {\n            override fun invoke(id: java.util.UUID?, expectedVersion: Int?, args: Map<String, Any?>): Any = ${a.function}(${if (a.entity != null) "id!!" else "id"}, expectedVersion, args)\n        },\n")
         }
         b.append("    )\n}\n")
         return b.toString()

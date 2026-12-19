@@ -166,8 +166,23 @@ class TemplateApplier(
             value is UUID -> value.toString()
             value is Enum<*> -> value.name
             value is String || value is Number || value is Boolean || value is Instant || value is Duration -> value
-            else -> store.mapper.treeToValue(store.mapper.valueToTree(value), Any::class.java)
+            else -> store.mapper.treeToValue(inputShape(tree(value)), Any::class.java)
         }
+    }
+
+    /** Each element is its own root: a polymorphic element of a raw list loses its `@type` otherwise. */
+    private fun tree(value: Any): tools.jackson.databind.JsonNode =
+        if (value is Collection<*>) store.mapper.createArrayNode().also { out -> value.forEach { out.add(store.mapper.valueToTree<tools.jackson.databind.JsonNode>(it)) } } else store.mapper.valueToTree(value)
+
+    /** Stored JSON tags a polymorphic value with `@type`; the API input spells the variant as the single key of an object (`@oneOf`). */
+    private fun inputShape(node: tools.jackson.databind.JsonNode): tools.jackson.databind.JsonNode = when {
+        node.isArray -> store.mapper.createArrayNode().also { out -> node.forEach { out.add(inputShape(it)) } }
+        node.isObject -> {
+            val body = store.mapper.createObjectNode()
+            node.properties().forEach { (k, v) -> if (k != "@type") body.set(k, inputShape(v)) }
+            node.get("@type")?.let { store.mapper.createObjectNode().also { out -> out.set(it.asString(), body) } } ?: body
+        }
+        else -> node
     }
 
     private fun create(instance: TemplateInstance, item: PlanItem, work: Work, plan: Plan, made: Map<String, Any>): Any {
@@ -182,7 +197,11 @@ class TemplateApplier(
     }
 
     private fun resolve(instance: TemplateInstance, value: NodeValue, made: Map<String, Any>): Any? =
-        if (value is NodeValue.NodeRef) made[value.key] ?: planner.resolve(instance, value) else planner.resolve(instance, value)
+        when (value) {
+            is NodeValue.NodeRef -> made[value.key] ?: planner.resolve(instance, value)
+            is NodeValue.Derived -> value.transform(made[value.key] ?: planner.resolve(instance, NodeValue.NodeRef(value.key))!!)
+            else -> planner.resolve(instance, value)
+        }
 
     private fun link(entity: Any, instance: TemplateInstance, key: String, overrides: List<String> = emptyList()) {
         val link = Props.linkOrCreate(entity)

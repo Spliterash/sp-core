@@ -51,7 +51,7 @@ internal object PolicyChecks {
         val subscriptions = model.subscriptions.map { it.name }.toSet()
         val known = model.permissions.map { it.key }.toSet() + RolePolicyBuilder.BUILTIN_GLOBALS.map { "global.$it" }
         val out = ArrayList<String>()
-        val types = Parser().parseDocument(schema).definitions.filterIsInstance<ObjectTypeDefinition>()
+        val types = Parser().parseDocument(graphql.parser.ParserEnvironment.newParserEnvironment().document(schema).parserOptions(graphql.parser.ParserOptions.getDefaultSdlParserOptions()).build()).definitions.filterIsInstance<ObjectTypeDefinition>()
         for (t in types.filter { it.name == "Mutation" }) for (f in t.fieldDefinitions) {
             val key = mutations[f.name]
             // The right depends on the template of the instance the caller names, so the runtime checks it per instance.

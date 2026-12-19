@@ -14,6 +14,9 @@ sealed interface NodeValue {
     data class Lookup(val type: KClass<*>, val criteria: Map<String, Any?>) : NodeValue
 
     data class NodeRef(val key: String) : NodeValue
+
+    /** A value computed from the entity of another node, e.g. a JSON reward that holds its id. */
+    data class Derived(val key: String, val transform: (Any) -> Any?) : NodeValue
 }
 
 /** A reference to an entity of type [T], to be resolved when the plan is made. */
@@ -34,7 +37,7 @@ class Node(
     /** The properties the template manages: the ones it sets or binds. */
     val managed: Set<String> get() = values.keys + bindings.keys
 
-    internal val refs: Set<String> get() = (values.values + metas.values.flatMap { it.values.values }).filterIsInstance<NodeValue.NodeRef>().map { it.key }.toSet()
+    internal val refs: Set<String> get() = (values.values + metas.values.flatMap { it.values.values }).mapNotNull { (it as? NodeValue.NodeRef)?.key ?: (it as? NodeValue.Derived)?.key }.toSet()
 }
 
 /** The desired graph in creation order: a node comes after the nodes it refers to. */
@@ -108,6 +111,13 @@ class NodeBuilder<T : Any>(private val graph: GraphBuilder, private val node: No
         node.values[property.name] = ref.value
     }
 
+    /** A value computed from the entity of the node [ref] by [transform] (it runs when that entity exists). */
+    fun <R : Any, V> derive(property: KProperty1<T, V>, ref: Ref<R>, transform: (R) -> V) {
+        val key = (ref.value as? NodeValue.NodeRef)?.key ?: throw IllegalArgumentException("derive needs the ref of a node")
+        @Suppress("UNCHECKED_CAST")
+        node.values[property.name] = NodeValue.Derived(key) { transform(it as R) }
+    }
+
     /** The value of the property is the parameter or setting [source]: the override can be pushed back into it. */
     fun <V> bind(property: KProperty1<T, V>, source: KProperty1<*, V>) {
         val (path, value) = graph.read(source)
@@ -123,6 +133,10 @@ class NodeBuilder<T : Any>(private val graph: GraphBuilder, private val node: No
 }
 
 class MetaBuilder<M : Any>(private val graph: GraphBuilder, private val meta: MetaNode) {
+    fun <R : Any> set(property: KProperty1<M, R?>, ref: Ref<R>) {
+        meta.values[property.name] = ref.value
+    }
+
     fun <V> set(property: KProperty1<M, V>, value: V) {
         meta.values[property.name] = NodeValue.Literal(value)
     }
@@ -144,6 +158,9 @@ interface TemplateDefinition<P : Any, S : Any> {
 
     /** Rules of the parameters; the paths are relative to them. */
     fun violations(params: P): List<ru.spliterash.core.annotations.Violation> = emptyList()
+
+    /** Rules of the parameters that also read the settings of the template; what the runtime calls. */
+    fun violations(params: P, settings: S): List<ru.spliterash.core.annotations.Violation> = violations(params)
 
     /** Rules of the settings; the paths are relative to them. */
     fun settingsViolations(settings: S): List<ru.spliterash.core.annotations.Violation> = emptyList()

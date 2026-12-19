@@ -254,6 +254,7 @@ internal object ApiSchemaBuilder {
             else j.fields.forEach { visit(it.type) }
         }
         model.entities.filter { "CREATE" in it.mutations || "UPDATE" in it.mutations || it.meta?.mutations == true }.forEach { e -> e.fields.filter { it.input }.forEach { visit(it.type) } }
+        model.actions.forEach { a -> a.params.forEach { visit(it.second) } }
         return seen
     }
 

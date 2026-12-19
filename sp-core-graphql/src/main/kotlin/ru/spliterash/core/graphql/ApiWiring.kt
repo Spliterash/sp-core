@@ -54,7 +54,7 @@ class SchemaIndex(text: String) {
     val interfaces: Set<String>
 
     init {
-        val definitions = Parser().parseDocument(text).definitions
+        val definitions = Parser().parseDocument(graphql.parser.ParserEnvironment.newParserEnvironment().document(text).parserOptions(graphql.parser.ParserOptions.getDefaultSdlParserOptions()).build()).definitions
         unions = definitions.filterIsInstance<UnionTypeDefinition>().map { it.name }.toSet()
         interfaces = definitions.filterIsInstance<InterfaceTypeDefinition>().map { it.name }.toSet()
     }
@@ -183,7 +183,7 @@ class ApiWiring(
         builder.typeOf("Mutation") { t ->
             for (op in manifest.operations.filter { it.kind == "MUTATION" && it.field != null }) {
                 val handler = handler(op.field!!) ?: continue
-                t.dataFetcher(op.field, mutation(op.field, null, handler))
+                t.dataFetcher(op.field, mutation(op.field, null, registry.actions[op.field]?.transactional ?: true, handler))
             }
             for (m in runtimeMutations()) t.dataFetcher(m.field, mutation(m.field, m.errors) { env -> m.invoke(env) })
             if (scheduled() != null) {
@@ -413,8 +413,10 @@ class ApiWiring(
     private fun handler(field: String): ((DataFetchingEnvironment) -> Any)? {
         registry.actions[field]?.let { a ->
             return { env ->
-                val rest = env.arguments.filterKeys { it != "id" && it != "expectedVersion" }
-                a.invoke(env.getArgument<String>("id")?.let(UUID::fromString), env.getArgument("expectedVersion"), rest)
+                // `id` and `expectedVersion` address the entity of an entity action; a global action keeps them as its own arguments.
+                val id = env.getArgument<String>("id")?.let(UUID::fromString)
+                val rest = if (a.entity == null) env.arguments else env.arguments.filterKeys { it != "id" && it != "expectedVersion" }
+                a.invoke(id, env.getArgument("expectedVersion"), rest)
             }
         }
         for ((name, crud) in registry.crud) {
@@ -433,10 +435,11 @@ class ApiWiring(
         return null
     }
 
-    private fun mutation(field: String, builtinErrors: List<String>? = null, handler: (DataFetchingEnvironment) -> Any) = DataFetcher<Any?> { env ->
+    private fun mutation(field: String, builtinErrors: List<String>? = null, transactional: Boolean = true, handler: (DataFetchingEnvironment) -> Any) = DataFetcher<Any?> { env ->
         val allowed = builtinErrors ?: manifest.operation(field)?.errors.orEmpty()
         try {
-            wrap(transaction.run { handler(env) })
+            // A non-transactional action opens its own short transactions around slow calls; the runtime must not hold one open for it.
+            wrap(if (transactional) transaction.run { handler(env) } else handler(env))
         } catch (e: jakarta.persistence.EntityNotFoundException) {
             // A reference to a record that does not exist, touched by a hook or a rule before the flush could report the foreign key.
             val id = Regex("with id '([0-9a-fA-F-]{36})'").find(e.message.orEmpty())?.groupValues?.get(1)

@@ -112,7 +112,7 @@ class ApiRulesTest {
     }
 
     @Test
-    fun `an Action parameter that is a data class is rejected`() {
+    fun `an Action parameter that is a data class is accepted`() {
         val source = entity("") + """
 
             data class Box(val a: Int)
@@ -120,7 +120,19 @@ class ApiRulesTest {
                 @Action fun put(thing: Thing, box: Box): Thing = thing
             }
         """.trimIndent()
-        fails(source, "ThingActions.put", "box")
+        val run = runKsp(source)
+        assertEquals(ExitCode.OK, run.result.exitCode, run.result.messages)
+    }
+
+    @Test
+    fun `an Action parameter that is an entity is rejected`() {
+        val source = entity("") + """
+
+            class ThingActions : EntityActions<Thing> {
+                @Action fun put(thing: Thing, other: Thing): Thing = thing
+            }
+        """.trimIndent()
+        fails(source, "ThingActions.put", "other")
     }
 
     @Test

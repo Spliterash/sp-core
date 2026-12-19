@@ -55,7 +55,7 @@ data class ConstraintModel(val name: String, val kind: String, val fields: List<
 data class ActionParam(val name: String, val type: TypeRef)
 
 /** [field] is the name of the mutation when it is not `<name><Entity>`. */
-data class ActionModel(val owner: String, val ownerFqn: String, val name: String, val function: String, val entity: String?, val params: List<ActionParam>, val result: TypeRef?, val field: String? = null)
+data class ActionModel(val owner: String, val ownerFqn: String, val name: String, val function: String, val entity: String?, val params: List<ActionParam>, val result: TypeRef?, val field: String? = null, val transactional: Boolean = true)
 
 /** A template of the module: the declaration the instance and settings entities of the API are made from. */
 data class TemplateModel(val name: String, val revision: Int, val fqn: String, val paramsFqn: String, val settingsFqn: String, val generates: List<String>)

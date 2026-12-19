@@ -49,4 +49,16 @@ class DirectiveApplierTest {
     fun `the same input gives the same schema`() {
         assertEquals(assemble("Order" to "@audit(level: 1)", "Order.id" to "@audit(level: 2)"), assemble("Order" to "@audit(level: 1)", "Order.id" to "@audit(level: 2)"))
     }
+
+    @Test
+    fun `a member directive keeps an extension of the type an extension`() {
+        val extended = fragment("b.graphqls", """
+            directive @audit(level: Int!) on OBJECT | FIELD_DEFINITION
+            type Query { orders: [Order!]! }
+            type Order { id: ID! }
+            extend type Order { total: Int }
+        """)
+        val schema = SchemaAssembler.assemble(listOf(extended), emptyList(), emptyMap(), emptyList(), listOf("Order.id" to "@audit(level: 1)"))
+        assertTrue(schema.contains("id: ID! @audit(level : 1)") && schema.contains("total: Int"), schema)
+    }
 }

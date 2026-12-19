@@ -18,6 +18,7 @@ class MappingReaderTest {
             @QueryMapping fun ranking(@Argument limit: Int, @Argument filter: String?, @Argument ids: List<UUID>): List<Account> = emptyList()
             @QueryMapping("me") fun current(): Account? = null
             @BatchMapping(typeName = "Account") fun rewards(accounts: List<Account>): Map<Account, List<Reward>> = emptyMap()
+            @SubscriptionMapping fun changed(@Argument accountId: UUID): reactor.core.publisher.Flux<Account> = reactor.core.publisher.Flux.empty()
             @MutationMapping fun rename(@Argument("accountId") id: UUID, @Argument name: String): Account = Account()
             fun helper(): String = ""
         }
@@ -37,7 +38,8 @@ class MappingReaderTest {
         assertEquals("rewards: [Reward!]!", fields["Account.rewards"])
         assertEquals("rename(accountId: ID!, name: String!): Account!", fields["Mutation.rename"])
         assertEquals("title: String!", fields["Reward.title"])
-        assertEquals(7, fields.size, fields.toString())
+        assertEquals("changed(accountId: ID!): Account!", fields["Subscription.changed"])
+        assertEquals(8, fields.size, fields.toString())
     }
 
     @Test
@@ -50,7 +52,7 @@ class MappingReaderTest {
 
     @Test
     fun `the fields are added to the schema and a declared field wins`() {
-        val fields = MappingReader.read(scope(controller).index, ApiModel.EMPTY).filter { it.name != "rename" }
+        val fields = MappingReader.read(scope(controller).index, ApiModel.EMPTY).filter { it.name != "rename" && it.parent != "Subscription" }
         val schema = SchemaAssembler.assemble(
             listOf(fragment("a.graphqls", """
                 type Query { me: Account! }
@@ -62,5 +64,19 @@ class MappingReaderTest {
         assertTrue("nickname: String!" in schema, schema)
         assertTrue("level: Int!" in schema && "ranking(" in schema && "rewards: [Reward!]!" in schema && "title: String!" in schema, schema)
         assertTrue("me: Account!" in schema, schema)
+    }
+
+    @Test
+    fun `the signature of a subscription handler replaces the generated field`() {
+        val fields = MappingReader.read(scope(controller).index, ApiModel.EMPTY).filter { it.parent == "Subscription" }
+        val schema = SchemaAssembler.assemble(
+            listOf(fragment("a.graphqls", """
+                type Query { me: Account }
+                type Subscription { changed: Account! other: Account! }
+                type Account { id: ID! }
+            """)),
+            emptyList(), emptyMap(), fields,
+        )
+        assertTrue("changed(accountId: ID!): Account!" in schema && "other: Account!" in schema, schema)
     }
 }

@@ -108,9 +108,9 @@ class MutationsTest : ApiTest() {
     @Test
     fun `a global action reports its domain error`() {
         val wallet = graphql.execute("mutation { createWallet(input: { balance: 10 }) { ... on Wallet { id } } }").get("createWallet.id") as String
-        val poor = graphql.execute("mutation { chargeWallet(walletId: \"$wallet\", amount: 50) { __typename } }")
+        val poor = graphql.execute("mutation { chargeWallet(id: \"$wallet\", amount: 50) { __typename } }")
         assertThat(poor.get("chargeWallet.__typename")).isEqualTo("NoMoney")
-        val ok = graphql.execute("mutation { chargeWallet(walletId: \"$wallet\", amount: 4) { __typename ... on Wallet { balance } } }")
+        val ok = graphql.execute("mutation { chargeWallet(id: \"$wallet\", amount: 4) { __typename ... on Wallet { balance } } }")
         assertThat(ok.get("chargeWallet.balance")).isEqualTo(6)
     }
 
