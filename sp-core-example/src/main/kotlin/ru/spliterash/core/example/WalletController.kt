@@ -1,22 +1,32 @@
 package ru.spliterash.core.example
 
-import org.springframework.graphql.data.method.annotation.Argument
-import org.springframework.graphql.data.method.annotation.MutationMapping
-import org.springframework.stereotype.Controller
+import jakarta.persistence.EntityManager
+import org.springframework.context.annotation.Primary
+import org.springframework.stereotype.Component
 import ru.spliterash.core.annotations.Action
+import ru.spliterash.core.annotations.EntityActions
+import ru.spliterash.core.annotations.GlobalActions
 import java.util.UUID
 
-data class ChargeInput(val walletId: UUID, val amount: Int)
+/** Operations without an entity argument: the errors of each are derived from the bytecode of the cases it calls. */
+@Component
+class WalletOperations(private val charge: ChargeWallet) : GlobalActions {
+    /** Mutation `chargeWallet`: the errors are `NoMoney` and `WalletNotFound`, nothing is declared here. */
+    @Action
+    fun chargeWallet(walletId: UUID, amount: Int): Wallet = charge(walletId, amount)
+}
 
-@Controller
-class WalletController(private val charge: ChargeWallet) {
-    /** The errors of this mutation are derived from the bytecode of [ChargeWallet]; nothing is declared here. */
-    @MutationMapping
-    fun charge(@Argument input: ChargeInput): Wallet = charge(input.walletId, input.amount)
-
-    /** An action is an entry point of the analysis too; its errors only go to the manifest. */
+@Component
+class WalletActions : EntityActions<Wallet> {
+    /** An action on one wallet: loaded, permission and version checked by the generated mutation. */
     @Action
     fun zeroing(wallet: Wallet) {
         wallet.balance = 0
     }
+}
+
+@Component
+@Primary
+class JpaWalletStore(private val entityManager: EntityManager) : WalletStore {
+    override fun find(id: UUID): Wallet? = entityManager.find(Wallet::class.java, id)
 }

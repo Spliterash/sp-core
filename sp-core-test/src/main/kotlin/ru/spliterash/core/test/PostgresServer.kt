@@ -23,6 +23,8 @@ object PostgresServer {
     fun newDatabase(): String {
         val name = "spcore_test_${databases.incrementAndGet()}"
         execute("postgres", "CREATE DATABASE $name")
+        // The extensions of the migrations of an application; a test that builds the schema from entities has no migration to create them.
+        execute(name, "CREATE EXTENSION IF NOT EXISTS pg_trgm; CREATE EXTENSION IF NOT EXISTS btree_gist")
         return jdbcUrl(name)
     }
 

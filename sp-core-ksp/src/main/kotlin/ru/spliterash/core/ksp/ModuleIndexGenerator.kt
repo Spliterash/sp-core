@@ -1,6 +1,5 @@
 package ru.spliterash.core.ksp
 
-import com.google.devtools.ksp.getClassDeclarationByName
 import com.google.devtools.ksp.processing.Dependencies
 import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.processing.SymbolProcessorEnvironment
@@ -20,36 +19,99 @@ import ru.spliterash.core.annotations.Searchable
 import ru.spliterash.core.annotations.Templated
 
 /**
- * Writes `META-INF/sp-core/index/<module>.json`: the sp-core declarations of the module.
+ * Reads the declarations of the module, writes the generated Kotlin source (inputs, decoders, mappers, snapshots, metamodel,
+ * descriptors, mutations) and `META-INF/sp-core/index/<module>.json`, the model the application build assembles the schema from.
  *
- * The file is always written, even for a module without declarations, because the application build treats
+ * The index is always written, even for a module without declarations, because the application build treats
  * a missing index as "the sp-core plugin is not applied to this module".
  */
-class ModuleIndexGenerator(private val module: String, private val version: String) : SpCoreGenerator {
+class ModuleIndexGenerator(
+    private val module: String,
+    private val version: String,
+    private val contributors: List<SchemaDirectiveContributor> = java.util.ServiceLoader.load(SchemaDirectiveContributor::class.java, SchemaDirectiveContributor::class.java.classLoader).toList(),
+) : SpCoreGenerator {
     private val declarations = HashSet<IndexDeclaration>()
+    private var model: ModuleModel? = null
+    private var operations: List<Map<String, Any?>> = emptyList()
+    private var directives = DirectiveContribution(emptyList(), emptyList())
+    private val services = HashMap<String, MutableList<String>>()
 
     override fun process(resolver: Resolver, environment: SymbolProcessorEnvironment): List<KSAnnotated> {
         for (annotation in ANNOTATIONS) {
-            for (symbol in resolver.getSymbolsWithAnnotation(annotation)) {
-                declarations += symbol.toDeclaration(annotation, environment)
+            for (symbol in resolver.getSymbolsWithAnnotation(annotation)) declarations += symbol.toDeclaration(annotation)
+        }
+        // The model is read once, in the first round; later rounds only see the files this processor generated.
+        if (model == null) {
+            try {
+                val m = Extractor(resolver, environment.logger).extract()
+                model = m
+                directives = contributors.map { it.contribute(resolver, m) }.let { all ->
+                    DirectiveContribution(all.flatMap { it.definitions }.distinct().sorted(), all.flatMap { it.applications }.distinct().sortedWith(compareBy({ it.target }, { it.directive })))
+                }
+                generate(m, environment)
+            } catch (e: ApiModelException) {
+                environment.logger.error(e.message ?: "sp-core: invalid API declaration")
+                model = ModuleModel(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
             }
         }
         return emptyList()
     }
 
-    override fun finish(environment: SymbolProcessorEnvironment) {
-        val json = IndexJson.render(version, module, declarations)
-        environment.codeGenerator
-            .createNewFile(Dependencies.ALL_FILES, "META-INF.sp-core.index", fileName(module), "json")
-            .use { it.write(json.toByteArray(Charsets.UTF_8)) }
+    private fun generate(m: ModuleModel, environment: SymbolProcessorEnvironment) {
+        val json = m.json.associateBy { it.fqn }
+        val entityFqn = m.entities.associate { it.name to it.fqn }
+        val ops = ArrayList<Map<String, Any?>>()
+        fun file(fqn: String, suffix: String, text: String) {
+            environment.codeGenerator.createNewFile(Dependencies.ALL_FILES, Generator.pkg(fqn), Generator.simple(fqn) + suffix, "kt")
+                .use { it.write(text.toByteArray(Charsets.UTF_8)) }
+        }
+        for (e in m.entities) {
+            val incoming = m.references.any { it.target == e.name }
+            file(e.fqn, "Api", Generator.entity(e, json, incoming))
+            val crud = Generator.pkg(e.fqn).let { if (it.isEmpty()) "" else "$it." } + Generator.simple(e.fqn) + "CrudMutations"
+            if ("CREATE" in e.mutations) ops += op("create" + e.name, crud, "create")
+            if ("UPDATE" in e.mutations) ops += op("update" + e.name, crud, "update")
+            if ("DELETE" in e.mutations) ops += op("delete" + e.name, crud, "delete")
+            if (e.bulk) ops += op("bulkUpdate" + e.name, crud, "bulkUpdate")
+        }
+        for (j in m.json) file(j.fqn, "Json", Generator.jsonClass(j, json))
+        for (d in m.dispatchers) file(d.root, "Dispatcher", Generator.dispatcher(d))
+        for ((owner, actions) in m.actions.groupBy { it.ownerFqn }) {
+            file(owner, "Mutations", Generator.actionOwner(owner, actions, entityFqn))
+            val cls = Generator.pkg(owner).let { if (it.isEmpty()) "" else "$it." } + Generator.simple(owner) + "Mutations"
+            for (a in actions) ops += op(Generator.actionField(a), cls, a.function)
+        }
+        for ((owner, list) in m.connections.filter { it.ownerFqn != null }.groupBy { it.ownerFqn!! }) file(owner, "Connections", Generator.customConnections(owner, list, entityFqn))
+        for (err in m.errors) {
+            file(err.fqn, "Fields", Generator.errorSerializer(err))
+            services.getOrPut("ru.spliterash.core.annotations.ErrorFields") { ArrayList() } += Generator.pkg(err.fqn).let { if (it.isEmpty()) "" else "$it." } + Generator.simple(err.fqn) + "Fields"
+        }
+        operations = ops.sortedBy { it["field"] as String }
     }
 
-    private fun KSAnnotated.toDeclaration(annotation: String, environment: SymbolProcessorEnvironment): IndexDeclaration =
+    private fun op(field: String, cls: String, method: String): Map<String, Any?> = linkedMapOf("field" to field, "class" to cls, "method" to method)
+
+    override fun finish(environment: SymbolProcessorEnvironment) {
+        val index = linkedMapOf<String, Any?>(
+            "format" to 2, "spCoreVersion" to version, "module" to module,
+            "declarations" to declarations.sortedWith(compareBy({ it.owner }, { it.name }, { it.annotation }, { it.kind }))
+                .map { linkedMapOf("kind" to it.kind, "annotation" to it.annotation, "owner" to it.owner, "name" to it.name) },
+        )
+        model?.let { index += ModelJson.model(it, operations, directives) }
+        environment.codeGenerator.createNewFile(Dependencies.ALL_FILES, "META-INF.sp-core.index", fileName(module), "json")
+            .use { it.write(JsonWriter.render(index).toByteArray(Charsets.UTF_8)) }
+        for ((service, classes) in services) {
+            environment.codeGenerator.createNewFile(Dependencies.ALL_FILES, "META-INF.services", service, "")
+                .use { it.write((classes.sorted().joinToString("\n") + "\n").toByteArray(Charsets.UTF_8)) }
+        }
+    }
+
+    private fun KSAnnotated.toDeclaration(annotation: String): IndexDeclaration =
         when (this) {
             is KSClassDeclaration -> IndexDeclaration("CLASS", annotation, ownerOf(this), simpleName.asString())
             is KSFunctionDeclaration -> IndexDeclaration("FUNCTION", annotation, ownerOf(this), simpleName.asString())
             is KSPropertyDeclaration -> IndexDeclaration("PROPERTY", annotation, ownerOf(this), simpleName.asString())
-            else -> error("@$annotation on an unsupported element: $this")
+            else -> IndexDeclaration("OTHER", annotation, "", toString())
         }
 
     private fun ownerOf(declaration: com.google.devtools.ksp.symbol.KSDeclaration): String =
@@ -68,34 +130,3 @@ class ModuleIndexGenerator(private val module: String, private val version: Stri
 
 /** One element of the module index. [owner] is the enclosing class, or the package for top-level elements. */
 data class IndexDeclaration(val kind: String, val annotation: String, val owner: String, val name: String)
-
-/** Canonical JSON writer: fixed key order, no whitespace, so the same module always yields the same bytes. */
-internal object IndexJson {
-    fun render(version: String, module: String, declarations: Collection<IndexDeclaration>): String {
-        val sorted = declarations.sortedWith(compareBy({ it.owner }, { it.name }, { it.annotation }, { it.kind }))
-        return buildString {
-            append("{\"format\":1,\"spCoreVersion\":").append(quote(version))
-            append(",\"module\":").append(quote(module))
-            append(",\"declarations\":[")
-            sorted.forEachIndexed { i, d ->
-                if (i > 0) append(',')
-                append("{\"kind\":").append(quote(d.kind))
-                append(",\"annotation\":").append(quote(d.annotation))
-                append(",\"owner\":").append(quote(d.owner))
-                append(",\"name\":").append(quote(d.name)).append('}')
-            }
-            append("]}\n")
-        }
-    }
-
-    private fun quote(s: String): String = buildString {
-        append('"')
-        for (c in s) when {
-            c == '"' -> append("\\\"")
-            c == '\\' -> append("\\\\")
-            c < ' ' -> append("\\u%04x".format(c.code))
-            else -> append(c)
-        }
-        append('"')
-    }
-}

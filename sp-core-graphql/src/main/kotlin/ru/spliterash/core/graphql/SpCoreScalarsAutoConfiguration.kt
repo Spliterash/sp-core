@@ -7,5 +7,5 @@ import org.springframework.graphql.execution.RuntimeWiringConfigurer
 @AutoConfiguration
 class SpCoreScalarsAutoConfiguration {
     @Bean
-    fun spCoreScalars(): RuntimeWiringConfigurer = RuntimeWiringConfigurer { it.scalar(Scalars.INSTANT).scalar(Scalars.DURATION) }
+    fun spCoreScalars(): RuntimeWiringConfigurer = RuntimeWiringConfigurer { it.scalar(Scalars.INSTANT).scalar(Scalars.DURATION).scalar(Scalars.LONG) }
 }

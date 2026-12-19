@@ -59,6 +59,11 @@ abstract class SpCoreAssembleSchemaTask : DefaultTask() {
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
 
+    /** §build/sp-core/error-inference.txt§: what the analysis derived, for a human to review. */
+    @get:OutputFile
+    @get:Optional
+    abstract val reportFile: RegularFileProperty
+
     @TaskAction
     fun assemble() {
         val files = dependencyArtifacts.files.toList()
@@ -75,6 +80,8 @@ abstract class SpCoreAssembleSchemaTask : DefaultTask() {
         val dir = outputDirectory.get().asFile.resolve("META-INF/sp-core").apply { deleteRecursively(); mkdirs() }
         dir.resolve("schema.graphqls").writeText(output.schema)
         dir.resolve("manifest.json").writeText(output.manifest)
+        if (output.searchIndexes.isNotEmpty()) dir.resolve("static/after").apply { mkdirs() }.resolve("200_spcore_searchable.sql").writeText(output.searchIndexes)
+        reportFile.orNull?.asFile?.let { it.parentFile.mkdirs(); it.writeText(output.report) }
     }
 
     internal companion object {

@@ -41,6 +41,9 @@ abstract class BaseEntity {
     @Column(nullable = false)
     var version: Int = 0
 
+    /** The id, or null for an entity that has not been persisted yet. */
+    val idOrNull: UUID? get() = if (::id.isInitialized) id else null
+
     @field:NotAudited // the time of a change is in the revision
     @Column(nullable = false, updatable = false)
     lateinit var createdAt: Instant

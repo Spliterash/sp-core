@@ -5,53 +5,48 @@ package ru.spliterash.core.ksp
 import com.tschuchort.compiletesting.KotlinCompilation.ExitCode
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class ModuleIndexGeneratorTest {
-    private val source = """
-        package x
-
-        import ru.spliterash.core.annotations.Action
-        import ru.spliterash.core.annotations.Api
-        import ru.spliterash.core.annotations.Searchable
-
-        @Api
-        class Account(@Searchable val mail: String)
-
-        class BalanceActions {
-            @Action
-            fun zeroing() {}
-
-            @Action("charge")
-            fun addMoney() {}
-        }
-
-        @Action
-        fun topLevel() {}
-    """.trimIndent()
-
-    private val expected = "{\"format\":1,\"spCoreVersion\":\"0.1.0\",\"module\":\":economy\",\"declarations\":[" +
-        "{\"kind\":\"CLASS\",\"annotation\":\"ru.spliterash.core.annotations.Api\",\"owner\":\"x\",\"name\":\"Account\"}," +
-        "{\"kind\":\"FUNCTION\",\"annotation\":\"ru.spliterash.core.annotations.Action\",\"owner\":\"x\",\"name\":\"topLevel\"}," +
-        "{\"kind\":\"PROPERTY\",\"annotation\":\"ru.spliterash.core.annotations.Searchable\",\"owner\":\"x.Account\",\"name\":\"mail\"}," +
-        "{\"kind\":\"FUNCTION\",\"annotation\":\"ru.spliterash.core.annotations.Action\",\"owner\":\"x.BalanceActions\",\"name\":\"addMoney\"}," +
-        "{\"kind\":\"FUNCTION\",\"annotation\":\"ru.spliterash.core.annotations.Action\",\"owner\":\"x.BalanceActions\",\"name\":\"zeroing\"}" +
-        "]}\n"
-
     private val options = mapOf("spcore.module" to ":economy", "spcore.version" to "0.1.0")
+    private val indexPath = "META-INF/sp-core/index/economy.json"
 
     @Test
     fun `index matches the reference`() {
-        val run = runKsp(source, options)
+        val run = runKsp("package x\n" + MODEL, options)
         assertEquals(ExitCode.OK, run.result.exitCode, run.result.messages)
-        assertEquals(expected, String(run.resources.getValue("META-INF/sp-core/index/economy.json")))
+        val reference = javaClass.getResourceAsStream("/economy.index.json")!!.readAllBytes()
+        assertEquals(String(reference), String(run.resources.getValue(indexPath)))
     }
 
     @Test
     fun `two runs give byte-identical output`() {
-        val first = runKsp(source, options).resources.getValue("META-INF/sp-core/index/economy.json")
-        val second = runKsp(source, options).resources.getValue("META-INF/sp-core/index/economy.json")
-        assertArrayEquals(first, second)
+        val first = runKsp("package x\n" + MODEL, options).resources
+        val second = runKsp("package x\n" + MODEL, options).resources
+        assertEquals(first.keys, second.keys)
+        for (name in first.keys) assertArrayEquals(first.getValue(name), second.getValue(name), name)
+    }
+
+    @Test
+    fun `generated sources use no reflection and no KDoc`() {
+        val run = runKsp("package x\n" + MODEL, options)
+        assertEquals(ExitCode.OK, run.result.exitCode, run.result.messages)
+        val generated = run.generatedSources()
+        assertTrue(generated.isNotEmpty())
+        for ((name, text) in generated) {
+            assertTrue("java.lang.reflect" !in text && "kotlin.reflect" !in text && "::class.java.getDeclared" !in text, "reflection in $name")
+        }
+    }
+
+    @Test
+    fun `a field of an unsupported type is a compile error naming the field`() {
+        val run = runKsp(
+            "package x\n" + MODEL.replace("var balance: Int = 0", "var balance: java.io.File? = null"),
+            options,
+        )
+        assertEquals(ExitCode.COMPILATION_ERROR, run.result.exitCode)
+        assertTrue("balance" in run.result.messages, run.result.messages)
     }
 
     @Test

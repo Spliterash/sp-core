@@ -1,0 +1,62 @@
+package ru.spliterash.core.graphql
+
+import jakarta.persistence.Tuple
+import jakarta.persistence.criteria.Expression
+import jakarta.persistence.criteria.Predicate
+import org.hibernate.query.criteria.HibernateCriteriaBuilder
+import org.hibernate.query.criteria.JpaRoot
+import ru.spliterash.core.data.entity.BaseEntity
+import ru.spliterash.core.data.query.search
+import ru.spliterash.core.data.query.searchRank
+import ru.spliterash.core.data.read.ReadTransactions
+import ru.spliterash.core.security.policy.AccessPolicy
+import java.util.UUID
+
+/** One result of the global search; the entity is loaded in a batch only when it is selected. */
+class SearchHit(val type: String, val id: UUID, val title: String, val score: Double)
+
+/**
+ * The search over every \`@Searchable\` entity the caller may read without a condition, in one SQL statement: the entities are
+ * a \`union all\`, ordered by the relevance of the best field.
+ */
+class GlobalSearch(
+    private val entityManager: jakarta.persistence.EntityManager,
+    private val registry: () -> ApiRegistry,
+    private val manifest: Manifest,
+    private val policy: AccessPolicy,
+    private val reads: ReadTransactions,
+    private val properties: ApiProperties,
+) {
+    fun search(text: String, types: List<String>?, first: Int): List<SearchHit> {
+        if (first !in 1..properties.maxPageSize) throw BadRequestException("first must be between 1 and ${properties.maxPageSize}")
+        val candidates = manifest.entities.filter { it.searchable.isNotEmpty() && (types == null || it.name in types) }
+            .filter { policy.read(it.name) is AccessPolicy.Access.Unconditional }
+        if (candidates.isEmpty() || text.isBlank()) return emptyList()
+        return reads.readOnly {
+            val cb = entityManager.criteriaBuilder as HibernateCriteriaBuilder
+            val parts = candidates.map { entity ->
+                val descriptor = registry().entity(entity.name)
+                val q = cb.createTupleQuery()
+                val root = q.from(descriptor.entityClass)
+                val columns = entity.searchable.map { root.get<String>(it) }
+                val score = columns.map<Expression<String>, Expression<Double>> { cb.searchRank(it, text) }.reduce { a, b -> cb.function("greatest", Double::class.javaObjectType, a, b) }
+                q.multiselect(
+                    cb.literal(entity.name).alias("hit_type"),
+                    root.get<UUID>(BaseEntity::id.name).alias("hit_id"),
+                    columns.first().alias("hit_title"),
+                    score.alias("hit_score"),
+                )
+                q.where(cb.or(*columns.map<Expression<String>, Predicate> { cb.search(it, text) }.toTypedArray()))
+                q
+            }
+            val union = if (parts.size == 1) parts.single() else cb.unionAll(parts.first(), *parts.drop(1).toTypedArray())
+            val outer = cb.createTupleQuery()
+            val hits: JpaRoot<Tuple> = outer.from(outer.with(union))
+            outer.multiselect(hits.get<String>("hit_type"), hits.get<UUID>("hit_id"), hits.get<String>("hit_title"), hits.get<Double>("hit_score"))
+            outer.orderBy(cb.desc(hits.get<Double>("hit_score")), cb.asc(hits.get<UUID>("hit_id")))
+            entityManager.createQuery(outer).setMaxResults(first).resultList.map {
+                SearchHit(it.get(0, String::class.java), it.get(1, UUID::class.java), it.get(2, String::class.java) ?: "", it.get(3, Double::class.javaObjectType))
+            }
+        }
+    }
+}

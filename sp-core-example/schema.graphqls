@@ -3,25 +3,231 @@ interface ApiError {
   message: String!
 }
 
-input ChargeInput {
-  amount: Int!
-  walletId: ID!
+input BooleanFilter {
+  eq: Boolean
+  isNull: Boolean
 }
 
-union ChargeResult = Wallet | NoMoney | WalletNotFound
+type BulkFailed implements ApiError & CommonError {
+  code: String!
+  items: [BulkItemFailure!]!
+  message: String!
+}
+
+type BulkItemFailure {
+  error: ApiError!
+  id: ID!
+}
+
+input BulkItemInput {
+  expectedVersion: Int!
+  id: ID!
+}
+
+union BulkUpdateProductCategoryResult = ProductCategoryBulkUpdated | BulkFailed | ValidationFailed
+
+union BulkUpdateProductResult = ProductBulkUpdated | BulkFailed | CategoryFrozen | ValidationFailed
+
+union CancelScheduledOperationResult = ScheduledOperation | NotFound | VersionConflict | ValidationFailed
+
+type CategoryFrozen implements ApiError & DomainError {
+  category: String!
+  code: String!
+  message: String!
+}
+
+union ChargeWalletResult = Wallet | NoMoney | ValidationFailed | WalletNotFound
+
+type CoinsContent {
+  amount: Int!
+}
+
+input CoinsContentInput {
+  amount: Int!
+}
 
 interface CommonError implements ApiError {
   code: String!
   message: String!
 }
 
+input CreateProductCategoryInput {
+  name: String!
+  position: Int
+}
+
+union CreateProductCategoryResult = ProductCategory | ValidationFailed
+
+input CreateProductInput {
+  categoryId: ID! @ref(type : "ProductCategory")
+  packId: ID @ref(type : "RewardPack")
+  price: Int
+  title: String!
+}
+
+union CreateProductResult = Product | CategoryFrozen | ValidationFailed
+
+input CreateRewardPackInput {
+  content: [ProductContentInput!]!
+  name: String!
+}
+
+union CreateRewardPackResult = RewardPack | ValidationFailed
+
+input CreateWalletInput {
+  balance: Int
+}
+
+union CreateWalletResult = Wallet | ValidationFailed
+
+union DeleteProductCategoryResult = Deleted | HasReferences | NotFound | VersionConflict
+
+union DeleteProductResult = Deleted | NotFound | VersionConflict
+
+union DeleteRewardPackResult = Deleted | HasReferences | NotFound | VersionConflict
+
+type Deleted {
+  id: ID!
+}
+
+union DiscountProductResult = Product | NotFound | ValidationFailed | VersionConflict
+
 interface DomainError implements ApiError {
   code: String!
   message: String!
 }
 
+scalar Duration
+
+input DurationFilter {
+  between: DurationRange
+  eq: Duration
+  ge: Duration
+  gt: Duration
+  in: [Duration!]
+  isNull: Boolean
+  le: Duration
+  lt: Duration
+}
+
+input DurationRange {
+  from: Duration!
+  to: Duration!
+}
+
+interface Entity {
+  createdAt: Instant!
+  id: ID!
+  updatedAt: Instant!
+  version: Int!
+}
+
+enum EntityType {
+  Product
+  ProductCategory
+  RewardPack
+  Wallet
+}
+
+input FloatFilter {
+  between: FloatRange
+  eq: Float
+  ge: Float
+  gt: Float
+  in: [Float!]
+  isNull: Boolean
+  le: Float
+  lt: Float
+}
+
+input FloatRange {
+  from: Float!
+  to: Float!
+}
+
+type HasReferences implements ApiError & CommonError {
+  code: String!
+  message: String!
+  references: [ReferenceGroup!]!
+}
+
+input IdFilter {
+  eq: ID
+  in: [ID!]
+  isNull: Boolean
+}
+
+scalar Instant
+
+input InstantFilter {
+  between: InstantRange
+  eq: Instant
+  ge: Instant
+  gt: Instant
+  in: [Instant!]
+  isNull: Boolean
+  le: Instant
+  lt: Instant
+}
+
+input InstantRange {
+  from: Instant!
+  to: Instant!
+}
+
+input IntFilter {
+  between: IntRange
+  divisibleBy: Int
+  eq: Int
+  ge: Int
+  gt: Int
+  in: [Int!]
+  isNull: Boolean
+  le: Int
+  lt: Int
+}
+
+input IntRange {
+  from: Int!
+  to: Int!
+}
+
+scalar Long
+
+input LongFilter {
+  between: LongRange
+  eq: Long
+  ge: Long
+  gt: Long
+  in: [Long!]
+  isNull: Boolean
+  le: Long
+  lt: Long
+}
+
+input LongRange {
+  from: Long!
+  to: Long!
+}
+
 type Mutation {
-  charge(input: ChargeInput!): ChargeResult!
+  bulkUpdateProduct(input: UpdateProductInput!, items: [BulkItemInput!]!): BulkUpdateProductResult!
+  bulkUpdateProductCategory(input: UpdateProductCategoryInput!, items: [BulkItemInput!]!): BulkUpdateProductCategoryResult!
+  cancelScheduledOperation(expectedVersion: Int!, id: ID!): CancelScheduledOperationResult!
+  chargeWallet(amount: Int!, walletId: ID!): ChargeWalletResult!
+  createProduct(input: CreateProductInput!): CreateProductResult!
+  createProductCategory(input: CreateProductCategoryInput!): CreateProductCategoryResult!
+  createRewardPack(input: CreateRewardPackInput!): CreateRewardPackResult!
+  createWallet(input: CreateWalletInput!): CreateWalletResult!
+  deleteProduct(expectedVersion: Int!, id: ID!): DeleteProductResult!
+  deleteProductCategory(expectedVersion: Int!, id: ID!): DeleteProductCategoryResult!
+  deleteRewardPack(expectedVersion: Int!, id: ID!): DeleteRewardPackResult!
+  discountProduct(expectedVersion: Int, id: ID!, percent: Int!): DiscountProductResult!
+  scheduleOperation(document: String!, runAt: Instant!, variables: String): ScheduleOperationResult!
+  updateProduct(expectedVersion: Int!, id: ID!, input: UpdateProductInput!): UpdateProductResult!
+  updateProductCategory(expectedVersion: Int!, id: ID!, input: UpdateProductCategoryInput!): UpdateProductCategoryResult!
+  updateRewardPack(expectedVersion: Int!, id: ID!, input: UpdateRewardPackInput!): UpdateRewardPackResult!
+  zeroingWallet(expectedVersion: Int, id: ID!): ZeroingWalletResult!
 }
 
 type NoMoney implements ApiError & DomainError {
@@ -29,16 +235,355 @@ type NoMoney implements ApiError & DomainError {
   message: String!
 }
 
-type Query {
-  _empty: Boolean
+type NotFound implements ApiError & CommonError {
+  code: String!
+  id: ID!
+  message: String!
+  type: String!
 }
 
-type Wallet {
-  balance: Int!
+type PackContent {
+  packId: ID!
+}
+
+input PackContentInput {
+  packId: ID! @ref(type : "RewardPack")
+}
+
+type PageInfo {
+  endCursor: String
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
+  startCursor: String
+}
+
+type Product implements Entity @searchable(fields : ["title"]) {
+  category: ProductCategory @input(required : true)
+  createdAt: Instant!
   id: ID!
+  pack: RewardPack @input(required : false)
+  price: Int! @input(required : false)
+  priceLabel: String!
+  title: String! @input(required : true)
+  updatedAt: Instant!
+  version: Int!
+}
+
+type ProductBulkUpdated {
+  items: [Product!]!
+}
+
+type ProductCategory implements Entity @searchable(fields : ["name"]) {
+  createdAt: Instant!
+  id: ID!
+  name: String! @input(required : true)
+  position: Int! @input(required : false)
+  products(after: String, before: String, filter: ProductFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [ProductOrder!]): ProductConnection!
+  updatedAt: Instant!
+  version: Int!
+}
+
+type ProductCategoryBulkUpdated {
+  items: [ProductCategory!]!
+}
+
+type ProductCategoryConnection {
+  edges: [ProductCategoryEdge!]!
+  nodes: [ProductCategory!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type ProductCategoryEdge {
+  cursor: String!
+  node: ProductCategory!
+}
+
+input ProductCategoryFilter {
+  and: [ProductCategoryFilter!]
+  createdAt: InstantFilter
+  id: IdFilter
+  name: StringFilter
+  not: ProductCategoryFilter
+  or: [ProductCategoryFilter!]
+  position: IntFilter
+  updatedAt: InstantFilter
+  version: IntFilter
+}
+
+input ProductCategoryOrder @oneOf {
+  createdAt: SortDirection
+  id: SortDirection
+  name: SortDirection
+  position: SortDirection
+  updatedAt: SortDirection
+  version: SortDirection
+}
+
+type ProductConnection {
+  edges: [ProductEdge!]!
+  nodes: [Product!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+union ProductContent = CoinsContent | PackContent
+
+input ProductContentInput @oneOf {
+  coinsContent: CoinsContentInput
+  packContent: PackContentInput
+}
+
+type ProductEdge {
+  cursor: String!
+  node: Product!
+}
+
+input ProductFilter {
+  and: [ProductFilter!]
+  category: ProductCategoryFilter
+  createdAt: InstantFilter
+  id: IdFilter
+  not: ProductFilter
+  or: [ProductFilter!]
+  pack: RewardPackFilter
+  price: IntFilter
+  title: StringFilter
+  updatedAt: InstantFilter
+  version: IntFilter
+}
+
+input ProductOrder @oneOf {
+  category: ProductCategoryOrder
+  createdAt: SortDirection
+  id: SortDirection
+  pack: RewardPackOrder
+  price: SortDirection
+  title: SortDirection
+  updatedAt: SortDirection
+  version: SortDirection
+}
+
+type Query {
+  product(id: ID!): Product
+  productCategories(after: String, before: String, filter: ProductCategoryFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [ProductCategoryOrder!]): ProductCategoryConnection!
+  productCategory(id: ID!): ProductCategory
+  productCategoryProducts(after: String, before: String, filter: ProductFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [ProductOrder!], productCategoryId: ID!): ProductConnection!
+  products(after: String, before: String, filter: ProductFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [ProductOrder!]): ProductConnection!
+  productsPricedAbove(price: Int): Long
+  rewardPack(id: ID!): RewardPack
+  rewardPacks(after: String, before: String, filter: RewardPackFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [RewardPackOrder!]): RewardPackConnection!
+  search(first: Int = 20, query: String!, types: [SearchableType!]): [SearchHit!]!
+  wallet(id: ID!): Wallet
+  wallets(after: String, before: String, filter: WalletFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [WalletOrder!]): WalletConnection!
+  whereUsed(id: ID!, type: EntityType!): [ReferenceGroup!]!
+}
+
+type ReferenceGroup {
+  count: Int!
+  field: String!
+  ids: [ID!]
+  type: String!
+}
+
+type RewardPack implements Entity {
+  content: [ProductContent!]! @input(required : true)
+  createdAt: Instant!
+  id: ID!
+  name: String! @input(required : true)
+  updatedAt: Instant!
+  version: Int!
+}
+
+type RewardPackConnection {
+  edges: [RewardPackEdge!]!
+  nodes: [RewardPack!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type RewardPackEdge {
+  cursor: String!
+  node: RewardPack!
+}
+
+input RewardPackFilter {
+  and: [RewardPackFilter!]
+  createdAt: InstantFilter
+  id: IdFilter
+  name: StringFilter
+  not: RewardPackFilter
+  or: [RewardPackFilter!]
+  updatedAt: InstantFilter
+  version: IntFilter
+}
+
+input RewardPackOrder @oneOf {
+  createdAt: SortDirection
+  id: SortDirection
+  name: SortDirection
+  updatedAt: SortDirection
+  version: SortDirection
+}
+
+union ScheduleOperationResult = ScheduledOperation | ValidationFailed
+
+type ScheduledOperation implements Entity {
+  createdAt: Instant!
+  document: String!
+  errorCode: String
+  errorMessage: String
+  finishedAt: Instant
+  id: ID!
+  runAt: Instant!
+  status: ScheduledOperationStatus!
+  updatedAt: Instant!
+  variables: String
+  version: Int!
+}
+
+enum ScheduledOperationStatus {
+  CANCELLED
+  FAILED
+  PENDING
+  SUCCEEDED
+}
+
+type SearchHit {
+  entity: Entity!
+  id: ID!
+  score: Float!
+  title: String!
+  type: SearchableType!
+}
+
+enum SearchableType {
+  Product
+  ProductCategory
+}
+
+enum SortDirection {
+  ASC
+  DESC
+}
+
+input StringFilter {
+  between: StringRange
+  eq: String
+  ge: String
+  gt: String
+  in: [String!]
+  isNull: Boolean
+  le: String
+  like: String
+  lt: String
+  search: String
+  startsWith: String
+}
+
+input StringRange {
+  from: String!
+  to: String!
+}
+
+input UpdateProductCategoryInput {
+  name: String
+  position: Int
+}
+
+union UpdateProductCategoryResult = ProductCategory | NotFound | ValidationFailed | VersionConflict
+
+input UpdateProductInput {
+  categoryId: ID @ref(type : "ProductCategory")
+  packId: ID @ref(type : "RewardPack")
+  price: Int
+  title: String
+}
+
+union UpdateProductResult = Product | CategoryFrozen | NotFound | ValidationFailed | VersionConflict
+
+input UpdateRewardPackInput {
+  content: [ProductContentInput!]
+  name: String
+}
+
+union UpdateRewardPackResult = RewardPack | NotFound | ValidationFailed | VersionConflict
+
+type ValidationFailed implements ApiError & CommonError {
+  code: String!
+  message: String!
+  violations: [Violation!]!
+}
+
+type VersionConflict implements ApiError & CommonError {
+  code: String!
+  current: Entity
+  currentVersion: Int!
+  message: String!
+}
+
+type Violation {
+  code: String!
+  message: String!
+  path: [String!]!
+}
+
+type Wallet implements Entity {
+  balance: Int! @input(required : false)
+  createdAt: Instant!
+  id: ID!
+  settings: WalletSettings!
+  updatedAt: Instant!
+  version: Int!
+}
+
+type WalletConnection {
+  edges: [WalletEdge!]!
+  nodes: [Wallet!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type WalletEdge {
+  cursor: String!
+  node: Wallet!
+}
+
+input WalletFilter {
+  and: [WalletFilter!]
+  balance: IntFilter
+  createdAt: InstantFilter
+  id: IdFilter
+  not: WalletFilter
+  or: [WalletFilter!]
+  updatedAt: InstantFilter
+  version: IntFilter
 }
 
 type WalletNotFound implements ApiError & CommonError {
   code: String!
   message: String!
 }
+
+input WalletOrder @oneOf {
+  balance: SortDirection
+  createdAt: SortDirection
+  id: SortDirection
+  updatedAt: SortDirection
+  version: SortDirection
+}
+
+type WalletSettings {
+  currency: String!
+  title: String!
+}
+
+union ZeroingWalletResult = Wallet | NotFound | ValidationFailed | VersionConflict
+
+directive @input(required: Boolean) on FIELD_DEFINITION
+
+directive @ref(type: String!) on ARGUMENT_DEFINITION | INPUT_FIELD_DEFINITION
+
+directive @restricted on FIELD_DEFINITION
+
+directive @searchable(fields: [String!]!) on OBJECT

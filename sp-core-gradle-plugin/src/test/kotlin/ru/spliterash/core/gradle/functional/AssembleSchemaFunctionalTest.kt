@@ -33,6 +33,15 @@ class AssembleSchemaFunctionalTest {
     }
 
     @Test
+    fun `the inference report shows the call chain of an error`() {
+        val project = applicationProject()
+        project.build("spCoreAssembleSchema")
+        val report = File(project.dir, "build/sp-core/error-inference.txt").readText()
+        assertTrue(report.startsWith("mutation buy: NoFunds\n"), report)
+        assertTrue("  NoFunds (economy.NoFundsException)\n    app.BuyController.buy -> economy.Charge.run (Charge.kt:" in report, report)
+    }
+
+    @Test
     fun `a changed error reruns the task`() {
         val project = applicationProject()
         project.build("spCoreAssembleSchema")

@@ -11,10 +11,13 @@ import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.context.annotation.Bean
 import org.springframework.context.event.EventListener
 import org.springframework.core.env.Environment
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass
+import org.springframework.boot.hibernate.autoconfigure.HibernatePropertiesCustomizer
+import org.springframework.graphql.ExecutionGraphQlService
 import java.time.Clock
 import javax.sql.DataSource
 
-@AutoConfiguration(after = [DbSchedulerAutoConfiguration::class])
+@AutoConfiguration(after = [DbSchedulerAutoConfiguration::class, org.springframework.boot.graphql.autoconfigure.GraphQlAutoConfiguration::class])
 class SpCoreTestAutoConfiguration {
     @Bean
     @ConditionalOnBean(Scheduler::class)
@@ -28,6 +31,13 @@ class SpCoreTestAutoConfiguration {
     ) = OutboxDrain(scheduler, dataSource, tasks, clock, overrides).also { drain ->
         if (environment.getProperty("sp-core.test.outbox-manual", Boolean::class.java, false)) manual = drain
     }
+
+    @Bean
+    fun spCoreSqlCapture() = HibernatePropertiesCustomizer { it.putIfAbsent("hibernate.session_factory.statement_inspector", SqlCaptureInspector()) }
+
+    @Bean
+    @ConditionalOnBean(ExecutionGraphQlService::class)
+    fun spCoreGraphQlHarness(service: ExecutionGraphQlService) = GraphQlHarness(service)
 
     private var manual: OutboxDrain? = null
 

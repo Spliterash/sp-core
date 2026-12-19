@@ -75,7 +75,7 @@ class RestoreVersionTest : AuditTest() {
         tx.executeWithoutResult { em.remove(em.find(Person::class.java, owner.id)) }
 
         assertThatThrownBy { restore.restoreVersion(Doc::class.java, doc.id, created, expectedVersion = 1) }
-            .isInstanceOfSatisfying(ValidationFailedException::class.java) { assertThat(it.violations.map { v -> v.path }).containsExactly("owner") }
+            .isInstanceOfSatisfying(ValidationFailedException::class.java) { assertThat(it.violations.map { v -> v.dotted }).containsExactly("owner") }
 
         assertThat(jdbc.queryForObject("select title from doc where id = ?", String::class.java, doc.id)).isEqualTo("orphan")
     }

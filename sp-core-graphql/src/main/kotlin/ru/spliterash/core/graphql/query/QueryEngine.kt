@@ -1,0 +1,338 @@
+package ru.spliterash.core.graphql.query
+
+import jakarta.persistence.EntityManager
+import jakarta.persistence.criteria.Expression
+import jakarta.persistence.criteria.From
+import jakarta.persistence.criteria.JoinType
+import jakarta.persistence.criteria.Order
+import jakarta.persistence.criteria.Predicate
+import org.hibernate.query.criteria.HibernateCriteriaBuilder
+import org.hibernate.query.criteria.JpaRoot
+import ru.spliterash.core.data.entity.BaseEntity
+import ru.spliterash.core.data.query.searchRank
+import ru.spliterash.core.data.read.ReadTransactions
+import ru.spliterash.core.graphql.ApiProperties
+import ru.spliterash.core.graphql.ApiRegistry
+import ru.spliterash.core.graphql.BadRequestException
+import ru.spliterash.core.graphql.api.ApiDescriptor
+import ru.spliterash.core.graphql.api.ApiField
+import ru.spliterash.core.graphql.api.ApiKind
+import java.util.UUID
+
+/** The arguments of a connection field. */
+class PageArgs(
+    val filter: Map<String, Any?>?,
+    val orderBy: List<Map<String, Any?>>,
+    val first: Int?,
+    val after: String?,
+    val last: Int?,
+    val before: String?,
+    val offset: Int?,
+    val limit: Int?,
+) {
+    val hasCursor get() = after != null || before != null || offset != null
+
+    companion object {
+        @Suppress("UNCHECKED_CAST")
+        fun of(arguments: Map<String, Any?>) = PageArgs(
+            arguments["filter"] as Map<String, Any?>?, (arguments["orderBy"] as List<Map<String, Any?>>?).orEmpty(),
+            arguments["first"] as Int?, arguments["after"] as String?, arguments["last"] as Int?, arguments["before"] as String?,
+            arguments["offset"] as Int?, arguments["limit"] as Int?,
+        )
+    }
+}
+
+/** Which to-one references of the rows are read together with them (a join), found from the selection of the query. */
+class LoadPlan(val refs: Map<String, LoadPlan> = emptyMap()) {
+    companion object {
+        val NONE = LoadPlan()
+    }
+}
+
+/** One page of a connection: [items] in the order of the sorting, with the cursor of each. */
+class PageData<E>(val items: List<E>, val cursors: List<String?>, val hasNext: Boolean, val hasPrevious: Boolean)
+
+/**
+ * Reads entities for the API: filters, sorting, keyset and offset pagination, and the batched windows of relations.
+ * Everything is built with Criteria; to-one references that are filtered, sorted or selected are fetched with one left join each.
+ */
+class QueryEngine(
+    private val entityManager: EntityManager,
+    private val registry: () -> ApiRegistry,
+    private val properties: ApiProperties,
+    private val reads: ReadTransactions,
+    extraOperations: List<FilterOperation> = emptyList(),
+) {
+    private val operations = (BuiltinFilters.all + extraOperations).associateBy { it.name }
+    private val builder get() = entityManager.criteriaBuilder as HibernateCriteriaBuilder
+
+    // ---- sorting
+
+    internal fun keys(d: ApiDescriptor<*>, orderBy: List<Map<String, Any?>>): List<OrderKey> {
+        val keys = orderBy.map { item ->
+            if (item.size != 1) throw BadRequestException("An orderBy element must name exactly one field")
+            chain(d, item.entries.single().key, item.entries.single().value, emptyList())
+        }.toMutableList()
+        if (keys.none { it.chain == listOf("id") }) keys += OrderKey(listOf("id"), false)
+        return keys
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun chain(d: ApiDescriptor<*>, name: String, value: Any?, prefix: List<String>): OrderKey {
+        val field = d.fields.firstOrNull { it.name == name } ?: throw BadRequestException("Unknown sort field $name")
+        return if (field.kind == ApiKind.ENTITY) {
+            val inner = (value as? Map<String, Any?>)?.entries?.singleOrNull() ?: throw BadRequestException("Sorting by $name needs one field of the referenced type")
+            chain(registry().entity(field.typeName), inner.key, inner.value, prefix + name)
+        } else OrderKey(prefix + name, value.toString() == "DESC")
+    }
+
+    /** The value of the sort key of [entity], as stored in the cursor. */
+    @Suppress("UNCHECKED_CAST")
+    internal fun keyValue(entity: Any, key: OrderKey): Any? {
+        var current: Any? = entity
+        var d = registry().descriptorOf(entity)!!
+        for ((i, name) in key.chain.withIndex()) {
+            val field = d.field(name)
+            current = (field as ApiField<Any>).read(current!!)
+            if (current == null) return null
+            if (i < key.chain.lastIndex) d = registry().entity(field.typeName)
+        }
+        return if (current is Enum<*>) current.ordinal else current
+    }
+
+    // ---- joins
+
+    /** The joins of one query: every to-one path is joined once (as a fetch when the query selects entities). */
+    internal inner class Joins(private val root: From<*, *>, private val fetch: Boolean) {
+        private val joined = HashMap<List<String>, From<*, *>>()
+
+        fun at(path: List<String>): From<*, *> {
+            if (path.isEmpty()) return root
+            return joined.getOrPut(path) {
+                val parent = at(path.dropLast(1))
+                if (fetch) parent.fetch<Any, Any>(path.last(), JoinType.LEFT) as From<*, *> else parent.join<Any, Any>(path.last(), JoinType.LEFT)
+            }
+        }
+
+        fun plan(plan: LoadPlan, prefix: List<String> = emptyList()) {
+            for ((name, inner) in plan.refs) {
+                at(prefix + name)
+                plan(inner, prefix + name)
+            }
+        }
+    }
+
+    // ---- filters
+
+    @Suppress("UNCHECKED_CAST")
+    internal fun predicate(d: ApiDescriptor<*>, filter: Map<String, Any?>, joins: Joins, path: List<String> = emptyList()): Predicate? {
+        val cb = builder
+        val parts = ArrayList<Predicate>()
+        for ((key, value) in filter) {
+            if (value == null) continue
+            when (key) {
+                "and" -> parts += cb.and(*(value as List<Map<String, Any?>>).mapNotNull { predicate(d, it, joins, path) }.toTypedArray())
+                "or" -> parts += cb.or(*(value as List<Map<String, Any?>>).mapNotNull { predicate(d, it, joins, path) }.toTypedArray())
+                "not" -> predicate(d, value as Map<String, Any?>, joins, path)?.let { parts += cb.not(it) }
+                else -> {
+                    val field = d.fields.firstOrNull { it.name == key } ?: throw BadRequestException("Unknown filter field $key")
+                    if (field.kind == ApiKind.ENTITY) predicate(registry().entity(field.typeName), value as Map<String, Any?>, joins, path + key)?.let { parts += it }
+                    else parts += operationsOf(joins.at(path).get<Any>(key), value as Map<String, Any?>)
+                }
+            }
+        }
+        return if (parts.isEmpty()) null else cb.and(*parts.toTypedArray())
+    }
+
+    private fun operationsOf(path: Expression<Any>, ops: Map<String, Any?>): List<Predicate> {
+        val cb = builder
+        val out = ArrayList<Predicate>()
+        for ((name, value) in ops) {
+            if (name == "isNull") {
+                if (value != null) out += if (value == true) cb.isNull(path) else cb.isNotNull(path)
+                continue
+            }
+            if (value == null) continue
+            val op = operations[name] ?: throw BadRequestException("Unknown filter operation $name")
+            val type = path.javaType
+            out += op.predicate(cb, path, op.convert(value, type))
+        }
+        return out
+    }
+
+    /** The field and text of a search operation of the top-level filter: results are ranked by it when the client sorts by nothing. */
+    private fun searchOf(d: ApiDescriptor<*>, filter: Map<String, Any?>?): Pair<String, String>? {
+        filter ?: return null
+        for ((key, value) in filter) {
+            val search = ((value as? Map<*, *>)?.get("search") as? String) ?: continue
+            if (d.fields.any { it.name == key && it.kind == ApiKind.STRING }) return key to search
+        }
+        return null
+    }
+
+    // ---- pages
+
+    private class Window(val size: Int, val forward: Boolean, val offset: Int?, val after: String?, val before: String?)
+
+    private fun window(args: PageArgs): Window {
+        if ((args.offset != null || args.limit != null) && (args.first != null || args.after != null || args.last != null || args.before != null)) {
+            throw BadRequestException("offset and limit cannot be combined with first, after, last and before")
+        }
+        if (args.first != null && args.last != null) throw BadRequestException("first and last cannot be combined")
+        val requested = args.first ?: args.last ?: args.limit
+        if (requested != null && requested < 0) throw BadRequestException("The page size cannot be negative")
+        if (args.offset != null && args.offset < 0) throw BadRequestException("offset cannot be negative")
+        val size = requested ?: properties.defaultPageSize
+        if (size > properties.maxPageSize) throw BadRequestException("The page size $size is above the maximum of ${properties.maxPageSize}")
+        return Window(size, args.last == null && args.before == null, args.offset, args.after, args.before)
+    }
+
+    /** Reads one page of [d]; [base] adds a condition (the parent of a relation). */
+    fun <E : Any> page(d: ApiDescriptor<E>, args: PageArgs, plan: LoadPlan, base: ((From<*, *>, HibernateCriteriaBuilder) -> Predicate)? = null): PageData<E> = reads.readOnly {
+        val w = window(args)
+        val cb = builder
+        val ranked = if (args.orderBy.isEmpty()) searchOf(d, args.filter) else null
+        if (ranked != null && (args.after != null || args.before != null)) throw BadRequestException("Results sorted by search relevance support offset and limit only")
+        val keys = if (ranked != null) listOf(OrderKey(listOf("id"), false)) else keys(d, args.orderBy)
+        val query = cb.createQuery(d.entityClass)
+        val root = query.from(d.entityClass)
+        val joins = Joins(root, fetch = true)
+        joins.plan(plan)
+        val where = ArrayList<Predicate>()
+        base?.invoke(root, cb)?.let { where += it }
+        args.filter?.let { predicate(d, it, joins) }?.let { where += it }
+        val exprs = keys.map { keyExpression(joins, it) }
+        val backward = !w.forward
+        val cursor = if (w.forward) w.after else w.before
+        if (cursor != null) where += cursorPredicate(keys, exprs, Cursors.decode(cursor, keys), backward)
+        query.select(root).where(*where.toTypedArray())
+        val orders = ArrayList<Order>()
+        if (ranked != null) orders += cb.desc(cb.searchRank(root.get(ranked.first), ranked.second))
+        keys.forEachIndexed { i, key -> orders += direction(cb, exprs[i], key.descending != backward) }
+        query.orderBy(orders)
+        val typed = entityManager.createQuery(query).setMaxResults(w.size + 1)
+        w.offset?.let { typed.firstResult = it }
+        val rows = typed.resultList
+        val more = rows.size > w.size
+        var items = rows.take(w.size)
+        if (backward) items = items.reversed()
+        val cursors = items.map { item -> if (ranked != null) null else Cursors.encode(keys, keys.map { k -> keyValue(item as Any, k) }) }
+        PageData(items, cursors, hasNext = if (backward) args.before != null else more, hasPrevious = if (backward) more else (args.offset ?: 0) > 0 || args.after != null)
+    }
+
+    /** The number of rows the filter selects, ignoring the page. */
+    fun <E : Any> count(d: ApiDescriptor<E>, args: PageArgs, base: ((From<*, *>, HibernateCriteriaBuilder) -> Predicate)? = null): Long = reads.readOnly {
+        val cb = builder
+        val query = cb.createQuery(Long::class.javaObjectType)
+        val root = query.from(d.entityClass)
+        val joins = Joins(root, fetch = false)
+        val where = ArrayList<Predicate>()
+        base?.invoke(root, cb)?.let { where += it }
+        args.filter?.let { predicate(d, it, joins) }?.let { where += it }
+        query.select(cb.count(root)).where(*where.toTypedArray())
+        entityManager.createQuery(query).singleResult
+    }
+
+    private fun direction(cb: HibernateCriteriaBuilder, expr: Expression<*>, descending: Boolean): Order =
+        if (descending) cb.desc(expr, true) else cb.asc(expr, false)
+
+    /** The expression a key sorts by; enums sort by the order of their constants, not by name. */
+    @Suppress("UNCHECKED_CAST")
+    internal fun keyExpression(joins: Joins, key: OrderKey): Expression<*> {
+        val path = joins.at(key.chain.dropLast(1)).get<Any>(key.chain.last())
+        if (!path.javaType.isEnum) return path
+        val cb = builder
+        val constants = path.javaType.enumConstants as Array<Enum<*>>
+        // ponytail: a CASE per row; a database enum type would sort natively but costs a migration per constant.
+        var chained = cb.selectCase<Int>().`when`(cb.equal(path, constants.first()), constants.first().ordinal)
+        for (c in constants.drop(1)) chained = chained.`when`(cb.equal(path, c), c.ordinal)
+        return chained.otherwise(cb.nullLiteral(Int::class.javaObjectType))
+    }
+
+    private fun cursorPredicate(keys: List<OrderKey>, exprs: List<Expression<*>>, raw: List<String?>, before: Boolean): Predicate {
+        val cb = builder
+        val values = exprs.mapIndexed { i, e -> Values.convert(raw[i], e.javaType) }
+        val alternatives = ArrayList<Predicate>()
+        for (i in keys.indices) {
+            val ands = ArrayList<Predicate>()
+            for (j in 0 until i) ands += if (values[j] == null) cb.isNull(exprs[j]) else cb.equal(exprs[j], values[j])
+            ands += strictlyAfter(cb, exprs[i], keys[i].descending != before, values[i]) ?: continue
+            alternatives += cb.and(*ands.toTypedArray())
+        }
+        return if (alternatives.isEmpty()) cb.disjunction() else cb.or(*alternatives.toTypedArray())
+    }
+
+    /** Rows that come after [value] in the sorting (ASC puts NULL last, DESC first), or null when nothing does. */
+    @Suppress("UNCHECKED_CAST")
+    private fun strictlyAfter(cb: HibernateCriteriaBuilder, expr: Expression<*>, descending: Boolean, value: Any?): Predicate? {
+        val e = expr as Expression<Comparable<Any>>
+        return if (descending) {
+            if (value == null) cb.isNotNull(e) else cb.lessThan(e, value as Comparable<Any>)
+        } else {
+            if (value == null) null else cb.or(cb.greaterThan(e, value as Comparable<Any>), cb.isNull(e))
+        }
+    }
+
+    // ---- relations of many parents
+
+    /** At most the page size of children of every parent: one statement with a window function for the whole batch. */
+    @Suppress("UNCHECKED_CAST")
+    fun <E : Any> windows(d: ApiDescriptor<E>, parentAttribute: String, parentIds: Collection<UUID>, args: PageArgs, plan: LoadPlan): Map<UUID, PageData<E>> = reads.readOnly {
+        val size = window(args).size
+        val cb = builder
+        val keys = keys(d, args.orderBy)
+
+        val inner = cb.createTupleQuery()
+        val innerRoot = inner.from(d.entityClass)
+        val innerJoins = Joins(innerRoot, fetch = false)
+        val parentId = innerRoot.get<Any>(parentAttribute).get<UUID>(BaseEntity::id.name)
+        val windowSpec = cb.createWindow().partitionBy(parentId).orderBy(*keys.map { direction(cb, keyExpression(innerJoins, it), it.descending) }.toTypedArray())
+        inner.multiselect(innerRoot.get<UUID>(BaseEntity::id.name).alias("row_id"), parentId.alias("parent_id"), cb.rowNumber(windowSpec).alias("row_number"))
+        val innerWhere = ArrayList<Predicate>()
+        innerWhere += parentId.`in`(parentIds)
+        args.filter?.let { predicate(d, it, innerJoins) }?.let { innerWhere += it }
+        inner.where(*innerWhere.toTypedArray())
+
+        val outer = cb.createTupleQuery()
+        val numbered: JpaRoot<jakarta.persistence.Tuple> = outer.from(outer.with(inner))
+        val entity = outer.from(d.entityClass)
+        Joins(entity, fetch = true).plan(plan)
+        outer.multiselect(entity, entity.get<Any>(parentAttribute).get<UUID>(BaseEntity::id.name))
+        outer.where(cb.equal(entity.get<UUID>(BaseEntity::id.name), numbered.get<UUID>("row_id")), cb.le(numbered.get<Long>("row_number"), (size + 1).toLong()))
+        outer.orderBy(cb.asc(numbered.get<UUID>("parent_id")), cb.asc(numbered.get<Long>("row_number")))
+        val rows = entityManager.createQuery(outer).resultList.groupBy({ it.get(1, UUID::class.java) }, { it.get(0) as E })
+        parentIds.associateWith { id ->
+            val all = rows[id].orEmpty()
+            val items = all.take(size)
+            PageData(items, items.map { Cursors.encode(keys, keys.map { k -> keyValue(it, k) }) }, all.size > size, false)
+        }
+    }
+
+    /** Counts of the children of every parent with the filter of [args]. */
+    fun <E : Any> countsPerParent(d: ApiDescriptor<E>, parentAttribute: String, parentIds: Collection<UUID>, args: PageArgs): Map<UUID, Long> = reads.readOnly {
+        val cb = builder
+        val query = cb.createTupleQuery()
+        val root = query.from(d.entityClass)
+        val joins = Joins(root, fetch = false)
+        val parentId = root.get<Any>(parentAttribute).get<UUID>(BaseEntity::id.name)
+        val where = ArrayList<Predicate>()
+        where += parentId.`in`(parentIds)
+        args.filter?.let { predicate(d, it, joins) }?.let { where += it }
+        query.multiselect(parentId, cb.count(root)).where(*where.toTypedArray()).groupBy(parentId)
+        parentIds.associateWith { 0L } + entityManager.createQuery(query).resultList.associate { it.get(0, UUID::class.java) to (it.get(1) as Number).toLong() }
+    }
+
+    /** Entities by id in one statement; ids that do not exist are missing from the result. */
+    @Suppress("UNCHECKED_CAST")
+    fun <E : Any> byIds(d: ApiDescriptor<E>, ids: Collection<UUID>): Map<UUID, E> = reads.readOnly {
+        if (ids.isEmpty()) return@readOnly emptyMap()
+        val cb = builder
+        val query = cb.createQuery(d.entityClass)
+        val root = query.from(d.entityClass)
+        query.select(root).where(root.get<UUID>(BaseEntity::id.name).`in`(ids))
+        entityManager.createQuery(query).resultList.associateBy { (it as BaseEntity).id }
+    }
+
+    /** One entity by id, or null. */
+    fun <E : Any> byId(d: ApiDescriptor<E>, id: UUID): E? = reads.readOnly { entityManager.find(d.entityClass, id) }
+}

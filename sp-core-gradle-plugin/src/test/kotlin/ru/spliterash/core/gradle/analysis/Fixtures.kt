@@ -15,6 +15,9 @@ private val SPRING_STUBS = listOf("""
     package org.springframework.graphql.data.method.annotation
     annotation class MutationMapping(val name: String = "", val value: String = "")
     annotation class SchemaMapping(val field: String = "", val value: String = "", val typeName: String = "")
+    annotation class QueryMapping(val name: String = "", val value: String = "")
+    annotation class BatchMapping(val field: String = "", val value: String = "", val typeName: String = "")
+    annotation class Argument(val name: String = "", val value: String = "")
 """.trimIndent(), """
     package org.springframework.context.event
     annotation class EventListener

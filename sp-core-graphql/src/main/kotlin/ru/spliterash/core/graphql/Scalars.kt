@@ -19,6 +19,18 @@ object Scalars {
     val INSTANT: GraphQLScalarType = scalar("Instant", "Moment in ISO-8601, for example 2026-12-19T10:00:00Z. An offset on input is converted to UTC.", Instant::class.java, Instant::parse)
     val DURATION: GraphQLScalarType = scalar("Duration", "Duration in ISO-8601, for example PT5M.", Duration::class.java, Duration::parse)
 
+    /** 64-bit integers as JSON numbers. */
+    val LONG: GraphQLScalarType = GraphQLScalarType.newScalar().name("Long").description("64-bit integer.").coercing(object : Coercing<Long, Long> {
+        override fun serialize(dataFetcherResult: Any, graphQLContext: GraphQLContext, locale: Locale): Long =
+            (dataFetcherResult as? Number)?.toLong() ?: throw CoercingSerializeException("Expected a Long, got ${dataFetcherResult::class.simpleName}")
+
+        override fun parseValue(input: Any, graphQLContext: GraphQLContext, locale: Locale): Long =
+            (input as? Number)?.takeIf { it.toDouble() == it.toLong().toDouble() }?.toLong() ?: throw CoercingParseValueException("Long must be an integer")
+
+        override fun parseLiteral(input: Value<*>, variables: CoercedVariables, graphQLContext: GraphQLContext, locale: Locale): Long =
+            (input as? graphql.language.IntValue)?.value?.toLong() ?: throw CoercingParseLiteralException("Long must be an integer")
+    }).build()
+
     private fun <T : Any> scalar(name: String, description: String, type: Class<T>, parse: (String) -> T): GraphQLScalarType =
         GraphQLScalarType.newScalar().name(name).description(description).coercing(object : Coercing<T, String> {
             override fun serialize(dataFetcherResult: Any, graphQLContext: GraphQLContext, locale: Locale): String =

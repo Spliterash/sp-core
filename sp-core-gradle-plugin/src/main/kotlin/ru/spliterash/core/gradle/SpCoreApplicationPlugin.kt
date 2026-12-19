@@ -29,6 +29,7 @@ class SpCoreApplicationPlugin : Plugin<Project> {
             task.description = "Derives mutation errors from bytecode, assembles and validates the GraphQL schema and the manifest."
             task.outputDirectory.convention(generated)
             task.moduleName.convention(path)
+            task.reportFile.convention(layout.buildDirectory.file("sp-core/error-inference.txt"))
             task.spCoreVersion.convention(SpCoreVersion.VALUE)
             task.projectClasses.from(main.output.classesDirs)
             task.projectResources.from(provider { main.resources.srcDirs.filter { it != generated.get().asFile } })

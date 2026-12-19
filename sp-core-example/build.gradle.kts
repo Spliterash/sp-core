@@ -29,4 +29,16 @@ dependencies {
 
 spCore { migrations { basePackages.add("ru.spliterash.core.example") } }
 
-tasks.withType<Test> { useJUnitPlatform() }
+abstract class BootJarArgument : CommandLineArgumentProvider {
+    @get:Input
+    abstract val path: Property<String>
+
+    override fun asArguments() = listOf("-Dspcore.bootJar=${path.get()}")
+}
+
+tasks.withType<Test> {
+    useJUnitPlatform()
+    // The fat jar is started by BootJarTest: the manifest and the schema must load from BOOT-INF/classes, not only from a plain classpath.
+    dependsOn(tasks.bootJar)
+    jvmArgumentProviders += objects.newInstance<BootJarArgument>().also { it.path.set(tasks.bootJar.flatMap { jar -> jar.archiveFile }.map { f -> f.asFile.path }) }
+}

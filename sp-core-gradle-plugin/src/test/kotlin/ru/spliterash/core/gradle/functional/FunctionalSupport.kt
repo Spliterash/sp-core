@@ -25,11 +25,40 @@ internal object LocalRepo {
         val repo = Files.createTempDirectory("spcore-repo").toFile()
         val version = SpCoreVersion.VALUE
         publish(repo, "sp-core-annotations", version, jar(Fixtures.base) { it.startsWith("ru/spliterash/core/annotations/") }, emptyList())
+        val processor = compileProcessor()
         publish(
-            repo, "sp-core-ksp", version, jar(compileProcessor()) { true },
+            repo, "sp-core-ksp", version, jar(processor) { true },
             listOf("io.github.spliterash.spcore:sp-core-annotations:$version", "com.google.devtools.ksp:symbol-processing-api:${System.getProperty("spcore.kspVersion")}"),
         )
+        publish(repo, "sp-core-test-contributor", version, jar(compileContributor(processor)) { true }, listOf("io.github.spliterash.spcore:sp-core-ksp:$version"))
         repo
+    }
+
+    /** A SchemaDirectiveContributor in its own jar, registered through META-INF/services like a module of sp-core would. */
+    private fun compileContributor(processor: File): File {
+        val kspApi = System.getProperty("java.class.path").split(File.pathSeparator).map(::File).first { it.name.startsWith("symbol-processing-api") }
+        val compilation = KotlinCompilation().apply {
+            sources = listOf(SourceFile.kotlin("AuditContributor.kt", """
+                package testcontrib
+                import com.google.devtools.ksp.processing.Resolver
+                import ru.spliterash.core.ksp.*
+
+                class AuditContributor : SchemaDirectiveContributor {
+                    override fun contribute(resolver: Resolver, model: ModuleModel) = DirectiveContribution(
+                        listOf("directive @audit(level: Int!) on OBJECT | FIELD_DEFINITION"),
+                        listOf(DirectiveApplication("Order", "@audit(level: 1)"), DirectiveApplication("Order.id", "@audit(level: 3)")),
+                    )
+                }
+            """.trimIndent()))
+            classpaths = listOf(Fixtures.base, kspApi, processor)
+            inheritClassPath = false
+            workingDir = Files.createTempDirectory("spcore-contributor").toFile()
+        }
+        val result = compilation.compile()
+        assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
+        File(result.outputDirectory, "META-INF/services").mkdirs()
+        File(result.outputDirectory, "META-INF/services/ru.spliterash.core.ksp.SchemaDirectiveContributor").writeText("testcontrib.AuditContributor\n")
+        return result.outputDirectory
     }
 
     private fun compileProcessor(): File {

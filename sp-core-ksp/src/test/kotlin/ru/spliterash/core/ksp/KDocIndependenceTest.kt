@@ -9,27 +9,9 @@ import org.junit.jupiter.api.Test
 import java.io.File
 
 class KDocIndependenceTest {
-    private val plain = """
-        package x
-        import ru.spliterash.core.annotations.Action
-        import ru.spliterash.core.annotations.Api
-        @Api class Order { @Action fun pay() {} }
-    """.trimIndent()
+    private val plain = "package x\n" + MODEL
 
-    private val documented = """
-        package x
-        import ru.spliterash.core.annotations.Action
-        import ru.spliterash.core.annotations.Api
-        // line comment
-        /**
-         * An order. Mentions @Action and "quotes" and \ backslashes, and even <b>markup</b>.
-         * @property total ignored
-         */
-        @Api class Order {
-            /** Pays the order. */
-            @Action fun pay() {} // trailing
-        }
-    """.trimIndent()
+    private val documented = "package x\n// line comment\n/** An order. Mentions @Action and \"quotes\". */\n" + MODEL.replace("class Account", "/** Doc */ class Account")
 
     @Test
     fun `KDoc and comments do not change any generated file`() {

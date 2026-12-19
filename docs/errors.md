@@ -47,5 +47,23 @@ type NoMoney implements ApiError & DomainError { code: String! message: String! 
 
 See [build pipeline](build-pipeline.md) for the rules and `sp-core-example/schema.graphqls` for the full output.
 
-Specific exceptions (not found, version conflict, validation failed, illegal transition, has references) are *planned*:
-changes `sp-core-data` and `sp-core-api`.
+## Standard errors
+
+| Class | Type | Fields |
+| --- | --- | --- |
+| `NotFoundException(type, id)` | `NotFound` | `type`, `id` |
+| `VersionConflictException(type, id, currentVersion)` | `VersionConflict` | `currentVersion`, `current` |
+| `ValidationFailedException(violations)` | `ValidationFailed` | `violations { path code message }` |
+| `HasReferencesException(groups)` | `HasReferences` | `references { type field count ids }` |
+| `BulkFailedException(items)` | `BulkFailed` | `items { id error }` |
+| `IllegalTransitionException` | `IllegalTransition` | `event`, `from`, `failedGuards` |
+
+Unions are inferred, not declared: the Gradle plugin follows the bytecode from each mutation through the generated code, hooks,
+actions and cases, collecting every `ApiException` that can be thrown (`catch` that does not rethrow removes it; abstract types
+are a build error). `build/sp-core/error-inference.txt` shows the members of every operation; a `throw` of a value the analysis cannot
+resolve to a class is a build warning.
+
+At runtime a thrown `ApiException` that is in the union of its operation is returned as the member and the transaction rolls
+back. One that is not (the analysis could not see it) is logged at ERROR with the stack trace and returned as
+`INTERNAL_ERROR`; `FORBIDDEN`, `UNAUTHORIZED`, `BAD_REQUEST`, `INVALID_CURSOR` and `QUERY_TOO_COMPLEX` are ordinary GraphQL errors.
+A custom error gets its fields from a generated `ErrorFields` serializer (no reflection).

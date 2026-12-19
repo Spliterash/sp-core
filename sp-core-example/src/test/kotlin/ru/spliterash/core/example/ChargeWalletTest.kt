@@ -6,7 +6,7 @@ import org.junit.jupiter.api.assertThrows
 import java.util.UUID
 
 class ChargeWalletTest {
-    private val wallet = Wallet().apply { balance = 10 }
+    private val wallet = Wallet().apply { id = UUID.randomUUID(); balance = 10 }
     private val charge = ChargeWallet(object : WalletStore {
         override fun find(id: UUID): Wallet? = wallet.takeIf { it.id == id }
     })

@@ -7,7 +7,7 @@ import com.google.devtools.ksp.processing.SymbolProcessorProvider
 import com.google.devtools.ksp.symbol.KSAnnotated
 
 /** Entry point of the sp-core KSP2 processor, registered through `META-INF/services`. */
-class SpCoreProcessorProvider : SymbolProcessorProvider {
+class SpCoreProcessorProvider(private val contributors: List<SchemaDirectiveContributor>? = null) : SymbolProcessorProvider {
     override fun create(environment: SymbolProcessorEnvironment): SymbolProcessor {
         val module = environment.options[OPTION_MODULE]
         val version = environment.options[OPTION_VERSION]
@@ -18,7 +18,7 @@ class SpCoreProcessorProvider : SymbolProcessorProvider {
             )
             return NoOpProcessor
         }
-        return SpCoreProcessor(environment, listOf(ModuleIndexGenerator(module!!, version!!)))
+        return SpCoreProcessor(environment, listOf(contributors?.let { ModuleIndexGenerator(module!!, version!!, it) } ?: ModuleIndexGenerator(module!!, version!!)))
     }
 
     companion object {

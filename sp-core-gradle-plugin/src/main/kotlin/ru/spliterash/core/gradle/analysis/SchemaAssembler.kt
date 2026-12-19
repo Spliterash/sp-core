@@ -32,6 +32,9 @@ import graphql.schema.idl.errors.SchemaProblem
 internal object SchemaAssembler {
     private val ERROR_INTERFACES = listOf("ApiError", "CommonError", "DomainError")
 
+    // Provided by the runtime of sp-core-graphql, with a result union declared in the generated fragment.
+    private val RUNTIME_MUTATIONS = setOf("scheduleOperation", "cancelScheduledOperation")
+
     // Everything is sorted by name except the members of a union: the result type must stay first.
     private val comparators = object : GraphqlTypeComparatorRegistry {
         override fun <T : GraphQLSchemaElement> getComparator(env: GraphqlTypeComparatorEnvironment): Comparator<in T> =
@@ -44,9 +47,15 @@ internal object SchemaAssembler {
         .setComparators(comparators)
         .includeDirectiveDefinition { name -> !Directives.isBuiltInDirective(name) }
 
-    fun assemble(fragments: List<Fragment>, operations: List<OperationErrors>, errors: Map<String, ErrorInfo>): String {
+    fun assemble(
+        fragments: List<Fragment>,
+        operations: List<OperationErrors>,
+        errors: Map<String, ErrorInfo>,
+        mappings: List<MappingField> = emptyList(),
+        directives: List<Pair<String, String>> = emptyList(),
+    ): String {
         val problems = ArrayList<String>()
-        val definitions = merge(fragments, problems)
+        val definitions = DirectiveApplier.apply(merge(fragments, problems) + mappingDefinitions(mappings, merge(fragments, ArrayList())), directives, problems)
         if (problems.isNotEmpty()) throw SpCoreAnalysisException(problems.joinToString("\n"))
 
         val mutation = foldMutation(definitions)
@@ -84,6 +93,20 @@ internal object SchemaAssembler {
             throw SpCoreAnalysisException("The assembled GraphQL schema is invalid:\n" + e.errors.joinToString("\n") { " - ${it.message}" })
         }
         return SchemaPrinter(PRINT_OPTIONS).print(schema).trim() + "\n"
+    }
+
+    /** Fields of handwritten mapping methods that no fragment declares yet; a declared field wins. */
+    private fun mappingDefinitions(mappings: List<MappingField>, declared: List<Definition<*>>): List<Definition<*>> {
+        val known = declared.filterIsInstance<ObjectTypeDefinition>().flatMap { t -> t.fieldDefinitions.map { t.name to it.name } }.toSet()
+        val result = ArrayList<Definition<*>>()
+        for ((parent, fields) in mappings.filter { (it.parent to it.name) !in known }.groupBy { it.parent }.toSortedMap()) {
+            val document = Parser().parseDocument("extend type $parent {\n" + fields.joinToString("\n") { "  " + it.sdl } + "\n}")
+            result += document.definitions
+            if (parent == "Query" && declared.none { it is ObjectTypeDefinition && it !is SDLExtensionDefinition && it.name == "Query" }) {
+                result += ObjectTypeDefinition.newObjectTypeDefinition().name("Query").build()
+            }
+        }
+        return result
     }
 
     private fun merge(fragments: List<Fragment>, problems: MutableList<String>): List<Definition<*>> {
@@ -132,6 +155,7 @@ internal object SchemaAssembler {
         for (name in declared.distinct()) {
             val matching = handlers.filter { it.entry.field == name }
             when {
+                matching.isEmpty() && name in RUNTIME_MUTATIONS -> Unit
                 matching.isEmpty() -> problems += "Mutation.$name has no handler (expected a method with @MutationMapping)"
                 matching.size > 1 -> problems += "Mutation.$name has several handlers: ${matching.joinToString { it.entry.method.key }}"
             }
@@ -179,7 +203,12 @@ internal object SchemaAssembler {
         val category = if (info.category == ErrorCategory.COMMON) "CommonError" else "DomainError"
         return ObjectTypeDefinition.newObjectTypeDefinition().name(info.type)
             .implementz(TypeName.newTypeName("ApiError").build()).implementz(TypeName.newTypeName(category).build())
-            .fieldDefinitions(codeAndMessage()).build()
+            .fieldDefinitions(codeAndMessage() + info.fields.map { field(it) }).build()
+    }
+
+    private fun field(line: String): FieldDefinition {
+        val (name, type) = line.split(": ", limit = 2)
+        return FieldDefinition.newFieldDefinition().name(name).type(Parser.parseType(type)).build()
     }
 
     private fun codeAndMessage(): List<FieldDefinition> = listOf("code", "message").map {

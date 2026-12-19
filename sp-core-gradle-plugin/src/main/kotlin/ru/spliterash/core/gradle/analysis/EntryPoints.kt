@@ -14,8 +14,17 @@ internal object EntryPoints {
     const val SCHEMA_MAPPING = "Lorg/springframework/graphql/data/method/annotation/SchemaMapping;"
     const val ACTION = "Lru/spliterash/core/annotations/Action;"
 
-    fun find(index: ClassIndex): List<EntryPoint> = index.byName.values.flatMap { c -> c.methods.mapNotNull { entryOf(c, it) } }
-        .sortedWith(compareBy({ it.kind }, { it.field ?: "" }, { it.method.key }))
+    fun find(index: ClassIndex, model: ApiModel = ApiModel.EMPTY): List<EntryPoint> =
+        (index.byName.values.flatMap { c -> c.methods.mapNotNull { entryOf(c, it) } } + generated(index, model))
+            .sortedWith(compareBy({ it.kind }, { it.field ?: "" }, { it.method.key }))
+
+    /** The mutations the KSP processor generated: the index names the class and method of each. */
+    private fun generated(index: ClassIndex, model: ApiModel): List<EntryPoint> = model.operations.map { op ->
+        val cls = index.byName[op.className.replace('.', '/')] ?: throw SpCoreAnalysisException("The generated class ${op.className} of mutation ${op.field} is not on the analysed classpath")
+        val method = cls.methods.firstOrNull { it.name == op.method && (it.access and org.objectweb.asm.Opcodes.ACC_SYNTHETIC) == 0 && (it.access and org.objectweb.asm.Opcodes.ACC_BRIDGE) == 0 }
+            ?: throw SpCoreAnalysisException("The generated class ${op.className} has no method ${op.method}")
+        EntryPoint(OperationKind.MUTATION, op.field, MethodRef(cls.name, method.name, method.desc))
+    }
 
     private fun entryOf(c: ClassNode, m: MethodNode): EntryPoint? {
         val visible = m.visibleAnnotations.orEmpty()

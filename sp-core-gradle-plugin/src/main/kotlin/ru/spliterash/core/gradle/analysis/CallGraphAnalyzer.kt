@@ -3,7 +3,16 @@ package ru.spliterash.core.gradle.analysis
 /** Errors that can leave one entry point. */
 internal class OperationErrors(val entry: EntryPoint, val errors: Set<String>)
 
-internal class AnalysisResult(val operations: List<OperationErrors>, val warnings: List<String>)
+/**
+ * [chains] explain every error of an operation: the key is the entry method (JVM key) and the error class, the value the call chain
+ * from the entry to the throw; [wideCalls] are the call sites where class hierarchy analysis counts many targets.
+ */
+internal class AnalysisResult(
+    val operations: List<OperationErrors>,
+    val warnings: List<String>,
+    val chains: Map<Pair<String, String>, List<String>> = emptyMap(),
+    val wideCalls: List<String> = emptyList(),
+)
 
 /** The build must stop: the message already names every cause. */
 internal class SpCoreAnalysisException(message: String) : RuntimeException(message)
@@ -15,6 +24,11 @@ internal class SpCoreAnalysisException(message: String) : RuntimeException(messa
  * reports abstract throws, which would make the error set unknowable.
  */
 internal class CallGraphAnalyzer(private val index: ClassIndex) {
+    private companion object {
+        /** More targets than this at one call site is reported: the analysis may attribute errors that cannot happen. */
+        const val WIDE_CALL = 8
+    }
+
     private val facts = HashMap<MethodRef, MethodFacts?>()
     private val builder = MethodFactsBuilder(index, EventListeners(index))
     private val api = ApiTypes(index)
@@ -34,8 +48,39 @@ internal class CallGraphAnalyzer(private val index: ClassIndex) {
         val warnings = reachable.flatMap { factsOf(it)?.opaqueThrows.orEmpty() }
             .distinctBy { it.location + it.message }.sortedBy { it.location }.map { "${it.location}: ${it.message}" }
         val operations = entries.map { OperationErrors(it, thrown[it.method].orEmpty().toSortedSet()) }
-        return AnalysisResult(operations, warnings)
+        val chains = operations.flatMap { op -> op.errors.map { e -> (op.entry.method.key to e) to chain(op.entry.method, e, thrown) } }.toMap()
+        val wide = wideCalls(reachable, thrown)
+        return AnalysisResult(operations, warnings + wide, chains, wide)
     }
+
+    private fun label(m: MethodRef, line: Int? = null): String {
+        val file = index.byName[m.owner]?.sourceFile
+        return m.owner.replace('/', '.') + "." + m.name + if (line != null) " (${file ?: "?"}:$line)" else ""
+    }
+
+    /** The shortest call chain from [entry] to a method that throws [error], through methods that let it pass. */
+    private fun chain(entry: MethodRef, error: String, summaries: Map<MethodRef, Set<String>>): List<String> {
+        val parent = HashMap<MethodRef, MethodRef?>().apply { put(entry, null) }
+        val queue = ArrayDeque<MethodRef>().apply { add(entry) }
+        var deepest = entry
+        while (queue.isNotEmpty()) {
+            val m = queue.removeFirst()
+            deepest = m
+            val throwSite = factsOf(m)?.sites.orEmpty().filterIsInstance<ThrowSite>().firstOrNull { error in it.direct }
+            if (throwSite != null) return generateSequence(m) { parent[it] }.toList().reversed().let { path -> path.dropLast(1).map { label(it) } + label(m, throwSite.line) }
+            for (n in edgesOf(m)) if (n !in parent && error in summaries[n].orEmpty()) {
+                parent[n] = m
+                queue.add(n)
+            }
+        }
+        return generateSequence(deepest) { parent[it] }.toList().reversed().map { label(it) }
+    }
+
+    private fun wideCalls(reachable: List<MethodRef>, summaries: Map<MethodRef, Set<String>>): List<String> = reachable.flatMap { m ->
+        factsOf(m)?.sites.orEmpty().filterIsInstance<CallSite>()
+            .filter { it.targets.size > WIDE_CALL && it.targets.any { t -> summaries[t].orEmpty().isNotEmpty() } }
+            .map { "${label(m, it.line)}: a call to ${it.targets.first().name} has ${it.targets.size} possible targets (class hierarchy analysis); the errors of all of them are counted" }
+    }.distinct().sorted()
 
     private fun reachableFrom(roots: List<MethodRef>): List<MethodRef> {
         val seen = LinkedHashSet<MethodRef>()
