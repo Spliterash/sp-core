@@ -52,13 +52,15 @@ object Generator {
     fun entity(e: EntityModel, json: Map<String, JsonModel>, hasIncoming: Boolean, permissions: List<PermissionEntry> = emptyList()): String {
         val s = simple(e.fqn)
         val inputs = e.fields.filter { it.input }
+        // A meta has no CRUD mutations of its own, but its attach and update take the same inputs.
+        val g = if (e.meta != null) e.copy(mutations = listOf("CREATE", "UPDATE")) else e
         return buildString {
             append(header(e.fqn))
             append(permissionsObject(e, s, permissions))
             append(paths(e, s))
-            append(inputClasses(e, s, inputs))
+            append(inputClasses(g, s, inputs))
             append(snapshot(e, s, inputs))
-            append(codecs(e, s, inputs))
+            append(codecs(g, s, inputs))
             append(descriptor(e, s, json))
             append(crud(e, s, json, hasIncoming))
         }
@@ -126,7 +128,14 @@ object Generator {
         for (f in inputs) b.append(if (f.type.kind == Kind.ENTITY) "    val ${f.name}Id: java.util.UUID?,\n" else "    val ${f.name}: ${f.type.kotlin},\n")
         b.append(") : $AN.Snapshot<${e.fqn}> {\n    companion object {\n        fun of(e: ${e.fqn}) = ${s}Snapshot(\n            e.version,\n")
         for (f in inputs) b.append(if (f.type.kind == Kind.ENTITY) "            $RT.ProxyIds.idOf(e.${f.name}),\n" else "            e.${f.name},\n")
-        b.append("        )\n    }\n}\n\n")
+        b.append("        )\n    }\n")
+        // The properties a template manages are told apart from the ones the caller changed.
+        if (e.templated != null) {
+            b.append("\n    /** The names of the input properties that [e] has changed since the snapshot. */\n    fun changedFields(e: ${e.fqn}): List<String> {\n        val changed = ArrayList<String>()\n")
+            for (f in inputs) b.append(if (f.type.kind == Kind.ENTITY) "        if ($RT.ProxyIds.idOf(e.${f.name}) != ${f.name}Id) changed += \"${f.name}\"\n" else "        if (e.${f.name} != ${f.name}) changed += \"${f.name}\"\n")
+            b.append("        return changed\n    }\n")
+        }
+        b.append("}\n\n")
         return b.toString()
     }
 
@@ -203,6 +212,7 @@ object Generator {
             add("override val descriptor: ${s}ApiDescriptor")
             e.rules?.let { add("private val rules: $it") }
             e.hooks?.let { add("private val hooks: $it") }
+            if (e.templated != null) add("private val templates: ru.spliterash.core.templates.OverrideTracker")
         }
         val refFields = e.fields.filter { collectRefs(it.type, json).isNotEmpty() }
         val checkRefs = if (refFields.isEmpty()) "" else "            support.checkReferences($type, entity, violations, ${s}References.collect(entity))\n"
@@ -234,13 +244,14 @@ object Generator {
             b.append(writeChecks("input", "        ", true))
             b.append("        if (input != null) {\n            ${s}Inputs.applyUpdate(input, entity, support.entityManager)\n            support.requireReadable(${s}Inputs.updateRefs(input), violations)\n            support.check($perms.Update, entity)\n        }\n")
             b.append("        if (violations.isEmpty) {\n$rulesCall$checkRefs        }\n        support.requireValid(violations)\n")
-            b.append(hook("beforeUpdate", "entity, before")).append("        support.flush()\n").append(hook("afterUpdate", "entity, before")).append("        return entity\n    }\n\n")
+            b.append(hook("beforeUpdate", "entity, before")).append(if (e.templated != null) "        templates.updated(entity, before.changedFields(entity))\n" else "").append("        support.flush()\n").append(hook("afterUpdate", "entity, before")).append("        return entity\n    }\n\n")
         }
         if ("DELETE" in e.mutations) {
             b.append(tx).append("    override fun delete(id: java.util.UUID, expectedVersion: Int): Any {\n")
             b.append("        support.requireGrant($perms.Delete)\n        val entity = support.load(${e.fqn}::class.java, $type, id)\n        support.check($perms.Delete, entity)\n")
             b.append("        support.checkVersion($type, id, entity.version, expectedVersion)\n")
             b.append(hook("beforeDelete", "entity"))
+            if (e.templated != null) b.append("        templates.deleted(entity)\n")
             b.append(if (hasIncoming) "        support.removeReferenced($type, entity)\n" else "        support.remove(entity)\n")
             b.append(hook("afterDelete", "entity")).append("        return $RT.DeletedResult(id)\n    }\n\n")
         }
@@ -257,6 +268,7 @@ object Generator {
             b.append("                support.requireValid(itemViolations)\n                changed += entity to before\n")
             b.append("            } catch (error: $AN.ApiException) {\n                failures += $AN.BulkItemFailure(item.id, error)\n            }\n        }\n        support.requireNoFailures(failures)\n")
             if (e.hooks != null) b.append("        for ((entity, before) in changed) hooks.beforeUpdate(entity, before)\n")
+            if (e.templated != null) b.append("        for ((entity, before) in changed) templates.updated(entity, before.changedFields(entity))\n")
             b.append("        support.flush()\n")
             if (e.hooks != null) b.append("        for ((entity, before) in changed) hooks.afterUpdate(entity, before)\n")
             b.append("        return $RT.BulkResult(\"${e.name}BulkUpdated\", changed.map { it.first })\n    }\n\n")
@@ -456,7 +468,7 @@ object Generator {
     }
 
     /** `zeroing` on `Account` is the mutation `zeroingAccount`; a global action keeps its name. */
-    fun actionField(a: ActionModel) = if (a.entity != null) a.name + a.entity else a.name
+    fun actionField(a: ActionModel) = a.field ?: if (a.entity != null) a.name + a.entity else a.name
 
     fun customConnections(ownerFqn: String, list: List<ConnectionModel>, entities: Map<String, String>): String {
         val s = simple(ownerFqn)

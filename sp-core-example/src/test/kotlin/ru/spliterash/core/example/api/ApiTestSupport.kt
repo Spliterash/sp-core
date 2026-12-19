@@ -45,7 +45,7 @@ class TestPolicyConfig {
         // The static SQL of the application runs after Hibernate created the tables, as the migrations do.
         "spring.jpa.defer-datasource-initialization=true",
         "spring.sql.init.mode=always",
-        "spring.sql.init.schema-locations=classpath:META-INF/sp-core/static/after/scheduled_tasks.sql,classpath:db/static/after/100_catalog_constraints.sql,classpath:META-INF/sp-core/static/after/200_spcore_searchable.sql",
+        "spring.sql.init.schema-locations=classpath:META-INF/sp-core/static/after/scheduled_tasks.sql,classpath:db/static/after/100_catalog_constraints.sql,classpath:META-INF/sp-core/static/after/200_spcore_searchable.sql,classpath:META-INF/sp-core/static/after/templated_shop_item.sql,classpath:META-INF/sp-core/static/after/templated_shop_tier.sql",
     ],
 )
 abstract class ApiTest : PostgresTest() {

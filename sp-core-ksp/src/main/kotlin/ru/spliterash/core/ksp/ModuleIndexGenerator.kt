@@ -34,6 +34,7 @@ class ModuleIndexGenerator(
 ) : SpCoreGenerator {
     private val declarations = HashSet<IndexDeclaration>()
     private var model: ModuleModel? = null
+    private var machines: List<Extractor.MachineDeclaration> = emptyList()
     private var operations: List<Map<String, Any?>> = emptyList()
     private var directives = DirectiveContribution(emptyList(), emptyList())
     private val services = HashMap<String, MutableList<String>>()
@@ -45,7 +46,9 @@ class ModuleIndexGenerator(
         // The model is read once, in the first round; later rounds only see the files this processor generated.
         if (model == null) {
             try {
-                val m = Extractor(resolver, environment.logger).extract()
+                val extractor = Extractor(resolver, environment.logger)
+                val m = extractor.extract()
+                machines = extractor.stateMachines()
                 model = m
                 directives = contributors.map { it.contribute(resolver, m) }.let { all ->
                     DirectiveContribution(all.flatMap { it.definitions }.distinct().sorted(), all.flatMap { it.applications }.distinct().sortedWith(compareBy({ it.target }, { it.directive })))
@@ -76,6 +79,16 @@ class ModuleIndexGenerator(
             if ("UPDATE" in e.mutations) ops += op("update" + e.name, crud, "update")
             if ("DELETE" in e.mutations) ops += op("delete" + e.name, crud, "delete")
             if (e.bulk) ops += op("bulkUpdate" + e.name, crud, "bulkUpdate")
+            if (e.meta?.mutations == true) {
+                file(e.fqn, "MetaMutations", MetaGenerator.mutations(e))
+                for ((method, field) in MetaGenerator.fields(e)) ops += op(field, MetaGenerator.className(e), method)
+            }
+        }
+        for (t in m.templates) file(t.fqn, "TemplateApi", TemplateGenerator.template(t))
+        for (e in m.entities.filter { it.templated != null }) {
+            file(e.fqn, "Templated", TemplateGenerator.templated(e))
+            if (e.bulk) ops += op("bulkRevert" + e.name + "ToTemplate", Generator.pkg(e.fqn).let { if (it.isEmpty()) "" else "$it." } + Generator.simple(e.fqn) + "BulkRevertMutations", "bulkRevert")
+            environment.codeGenerator.createNewFile(Dependencies.ALL_FILES, "META-INF.sp-core.static.after", "templated_" + e.table, "sql").use { it.write(TemplateGenerator.staticSql(e).toByteArray(Charsets.UTF_8)) }
         }
         for (j in m.json) file(j.fqn, "Json", Generator.jsonClass(j, json))
         for (d in m.dispatchers) file(d.root, "Dispatcher", Generator.dispatcher(d))
@@ -103,6 +116,12 @@ class ModuleIndexGenerator(
         model?.let { index += ModelJson.model(it, operations, directives) }
         environment.codeGenerator.createNewFile(Dependencies.ALL_FILES, "META-INF.sp-core.index", fileName(module), "json")
             .use { it.write(JsonWriter.render(index).toByteArray(Charsets.UTF_8)) }
+        if (machines.isNotEmpty()) {
+            // The build runs the machines (ExportMain) to draw them and to put @stateMachine on the state field: this is where it finds them.
+            val listing = linkedMapOf<String, Any?>("machines" to machines.map { linkedMapOf("class" to it.fqn, "name" to it.name, "entity" to it.entityName, "logged" to it.logged) })
+            environment.codeGenerator.createNewFile(Dependencies.ALL_FILES, "META-INF.sp-core", "state-machines", "json")
+                .use { it.write(JsonWriter.render(listing).toByteArray(Charsets.UTF_8)) }
+        }
         for ((service, classes) in services) {
             environment.codeGenerator.createNewFile(Dependencies.ALL_FILES, "META-INF.services", service, "")
                 .use { it.write((classes.sorted().joinToString("\n") + "\n").toByteArray(Charsets.UTF_8)) }

@@ -56,7 +56,12 @@ data class ManifestEntity(
     val bulk: Boolean = false,
     val searchable: List<String> = emptyList(),
     val audited: Boolean = false,
+    val meta: ManifestMeta? = null,
 )
+
+/** The entity is a meta property of [holder]; the holder's field is [field]. */
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class ManifestMeta(val holder: String = "", val field: String = "", val mutations: Boolean = false, val restricted: Boolean = false)
 
 /** A constraint of the database an entity declares: `kind` is UNIQUE, FK, DB (static SQL: partial unique, exclusion) or CHECK. */
 @JsonIgnoreProperties(ignoreUnknown = true)

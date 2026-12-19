@@ -150,7 +150,7 @@ abstract class SpCoreVerifyMigrationsTask : SpCoreMigrationTask() {
     fun verify() {
         val sql = diff(baseline = false).sql
         if (sql.isNotEmpty()) {
-            throw GradleException("The migrations of ${project.path} do not produce the entity model. Run './gradlew :${project.name}:spCoreGenerateMigration --name=<name>'. Missing changes:\n$sql")
+            throw GradleException("The migrations of ${path.substringBeforeLast(':')} do not produce the entity model. Run './gradlew ${path.substringBeforeLast(':')}:spCoreGenerateMigration --name=<name>'. Missing changes:\n$sql")
         }
     }
 }

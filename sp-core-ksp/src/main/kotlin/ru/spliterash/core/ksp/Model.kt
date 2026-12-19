@@ -54,7 +54,20 @@ data class ConstraintModel(val name: String, val kind: String, val fields: List<
 
 data class ActionParam(val name: String, val type: TypeRef)
 
-data class ActionModel(val owner: String, val ownerFqn: String, val name: String, val function: String, val entity: String?, val params: List<ActionParam>, val result: TypeRef?)
+/** [field] is the name of the mutation when it is not `<name><Entity>`. */
+data class ActionModel(val owner: String, val ownerFqn: String, val name: String, val function: String, val entity: String?, val params: List<ActionParam>, val result: TypeRef?, val field: String? = null)
+
+/** A template of the module: the declaration the instance and settings entities of the API are made from. */
+data class TemplateModel(val name: String, val revision: Int, val fqn: String, val paramsFqn: String, val settingsFqn: String, val generates: List<String>)
+
+/** [kind] is INSTANCE or SETTINGS: the entity is generated for the template [name]. */
+data class TemplateEntityModel(val kind: String, val name: String)
+
+/** An entity that templates generate; [link] is its `TemplateLink` property. */
+data class TemplatedModel(val link: String, val templates: List<String>)
+
+/** An entity that is a meta property of [holder]; [field] is the name of the field the holder gets. */
+data class MetaModel(val holder: String, val holderFqn: String, val field: String, val mutations: Boolean, val restricted: Boolean)
 
 data class EntityModel(
     val fqn: String,
@@ -72,6 +85,9 @@ data class EntityModel(
     val referenced: Boolean,
     /** Marked `@Audited` (Envers): the entity has a history and so the `history` permission. */
     val audited: Boolean = false,
+    val meta: MetaModel? = null,
+    val template: TemplateEntityModel? = null,
+    val templated: TemplatedModel? = null,
 )
 
 /** A root query or subscription declared with `@ApiQuery` / `@ApiSubscription`. */
@@ -95,6 +111,7 @@ data class ModuleModel(
     val filterOperations: List<FilterOperationModel> = emptyList(),
     val queries: List<NamedRootModel> = emptyList(),
     val subscriptions: List<NamedRootModel> = emptyList(),
+    val templates: List<TemplateModel> = emptyList(),
 )
 
 data class DispatcherModel(val root: String, val handler: String, val subtypes: List<String>)

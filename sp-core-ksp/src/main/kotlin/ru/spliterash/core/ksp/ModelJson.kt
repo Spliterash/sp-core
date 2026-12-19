@@ -14,6 +14,9 @@ internal object ModelJson {
             linkedMapOf(
                 "name" to e.name, "class" to e.fqn, "plural" to e.plural, "table" to e.table,
                 "mutations" to e.mutations, "bulk" to e.bulk, "searchable" to e.searchable, "referenced" to e.referenced, "audited" to e.audited,
+                "template" to e.template?.let { linkedMapOf("kind" to it.kind, "name" to it.name) },
+                "templated" to e.templated?.let { linkedMapOf("link" to it.link, "templates" to it.templates) },
+                "meta" to e.meta?.let { linkedMapOf("holder" to it.holder, "holderClass" to it.holderFqn, "field" to it.field, "mutations" to it.mutations, "restricted" to it.restricted) },
                 "fields" to e.fields.map(::field),
                 "constraints" to e.constraints.map { linkedMapOf("name" to it.name, "kind" to it.kind, "fields" to it.fields) },
             )
@@ -29,7 +32,7 @@ internal object ModelJson {
         "errors" to m.errors.map { linkedMapOf("type" to it.type, "class" to it.fqn, "category" to it.category, "fields" to it.fields.map(::field)) },
         "actions" to m.actions.map { a ->
             linkedMapOf(
-                "name" to a.name, "owner" to a.ownerFqn, "function" to a.function, "entity" to a.entity,
+                "name" to a.name, "owner" to a.ownerFqn, "function" to a.function, "entity" to a.entity, "field" to a.field,
                 "params" to a.params.map { linkedMapOf("name" to it.name, "type" to type(it.type)) },
                 "result" to a.result?.let(::type),
             )

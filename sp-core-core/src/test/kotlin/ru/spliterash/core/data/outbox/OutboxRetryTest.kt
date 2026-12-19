@@ -9,7 +9,7 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.transaction.support.TransactionTemplate
 import ru.spliterash.core.test.MutableClock
-import ru.spliterash.core.test.OutboxDrain
+import ru.spliterash.core.test.ScheduledTasks
 import java.time.Duration
 import java.time.Instant
 
@@ -20,7 +20,7 @@ class OutboxRetryTest : OutboxTest() {
     @Autowired lateinit var task: RecordingTask
     @Autowired lateinit var jdbc: JdbcTemplate
     @Autowired lateinit var clock: MutableClock
-    @Autowired lateinit var drain: OutboxDrain
+    @Autowired lateinit var drain: ScheduledTasks
     @Autowired lateinit var meters: MeterRegistry
 
     @BeforeEach

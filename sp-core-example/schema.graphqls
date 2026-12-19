@@ -177,10 +177,18 @@ interface ApiError {
   message: String!
 }
 
+union ApplyTemplateResult = TemplateApplied | NotFound | ValidationFailed | VersionConflict | HasReferences
+
+union AttachShopItemExpireMetaResult = ShopItemExpireMeta | NotFound | ValidationFailed
+
+union AttachShopItemWeaponMetaResult = ShopItemWeaponMeta | NotFound | ValidationFailed
+
 input BooleanFilter {
   eq: Boolean
   isNull: Boolean
 }
+
+union BulkApplyTemplatesResult = TemplatesApplied | BulkFailed
 
 type BulkFailed implements ApiError & CommonError {
   code: String!
@@ -198,9 +206,13 @@ input BulkItemInput {
   id: ID!
 }
 
+union BulkRevertShopTierToTemplateResult = ShopTierBulkUpdated | BulkFailed | ValidationFailed
+
 union BulkUpdateProductCategoryResult = ProductCategoryBulkUpdated | BulkFailed | ValidationFailed
 
 union BulkUpdateProductResult = ProductBulkUpdated | BulkFailed | CategoryFrozen | ValidationFailed
+
+union BulkUpdateShopTierResult = ShopTierBulkUpdated | BulkFailed | ValidationFailed
 
 union CancelScheduledOperationResult = ScheduledOperation | NotFound | VersionConflict | ValidationFailed
 
@@ -272,6 +284,64 @@ input CreateRewardPackInput {
 
 union CreateRewardPackResult = RewardPack | ValidationFailed
 
+input CreateShopInput {
+  name: String!
+  open: Boolean
+}
+
+input CreateShopItemExpireMetaInput {
+  days: Int
+}
+
+input CreateShopItemInput {
+  title: String!
+}
+
+input CreateShopItemKitTemplateInstanceInput {
+  params: ShopItemKitTemplateParamsInput!
+}
+
+union CreateShopItemKitTemplateInstanceResult = ShopItemKitTemplateInstance | ValidationFailed
+
+union CreateShopItemResult = ShopItem | ValidationFailed
+
+input CreateShopItemWeaponMetaInput {
+  damage: Int
+  weapon: String!
+}
+
+input CreateShopPurchaseInput {
+  customerId: ID! @ref(type : "Account")
+  note: String @restricted
+  shopId: ID! @ref(type : "Shop")
+  total: Int
+}
+
+union CreateShopPurchaseResult = ShopPurchase | ValidationFailed
+
+union CreateShopResult = Shop | ValidationFailed
+
+input CreateShopTierExpireTemplateInstanceInput {
+  params: ShopTierExpireTemplateParamsInput!
+}
+
+union CreateShopTierExpireTemplateInstanceResult = ShopTierExpireTemplateInstance | ValidationFailed
+
+input CreateShopTierInput {
+  condition: String
+  content: String
+  level: Int
+  shopId: ID! @ref(type : "Shop")
+}
+
+input CreateShopTierRepeatTemplateInstanceInput {
+  params: ShopTierRepeatTemplateParamsInput!
+}
+
+union CreateShopTierRepeatTemplateInstanceResult = ShopTierRepeatTemplateInstance | ValidationFailed
+
+union CreateShopTierResult = ShopTier | ValidationFailed
+
 input CreateWalletInput {
   balance: Int
 }
@@ -288,9 +358,27 @@ union DeleteProductResult = Deleted | NotFound | VersionConflict
 
 union DeleteRewardPackResult = Deleted | HasReferences | NotFound | VersionConflict
 
+union DeleteShopItemKitTemplateInstanceResult = ShopItemKitTemplateInstance | NotFound | TemplateConflict | ValidationFailed | VersionConflict
+
+union DeleteShopItemResult = Deleted | NotFound | VersionConflict
+
+union DeleteShopResult = Deleted | HasReferences | NotFound | VersionConflict
+
+union DeleteShopTierExpireTemplateInstanceResult = ShopTierExpireTemplateInstance | NotFound | TemplateConflict | ValidationFailed | VersionConflict
+
+union DeleteShopTierRepeatTemplateInstanceResult = ShopTierRepeatTemplateInstance | NotFound | TemplateConflict | ValidationFailed | VersionConflict
+
+union DeleteShopTierResult = Deleted | NotFound | VersionConflict
+
 type Deleted {
   id: ID!
 }
+
+union DeliverShopPurchaseResult = ShopPurchase | IllegalTransition | NotFound | ValidationFailed | VersionConflict
+
+union DetachShopItemExpireMetaResult = ShopItem | NotFound | VersionConflict
+
+union DetachShopItemWeaponMetaResult = ShopItem | NotFound | VersionConflict
 
 union DiscountProductResult = Product | NotFound | ValidationFailed | VersionConflict
 
@@ -331,6 +419,20 @@ enum EntityType {
   Product
   ProductCategory
   RewardPack
+  Shop
+  ShopItem
+  ShopItemExpireMeta
+  ShopItemKitTemplateInstance
+  ShopItemKitTemplateSettings
+  ShopItemWeaponMeta
+  ShopPurchase
+  ShopPurchaseErrorMeta
+  ShopTier
+  ShopTierExpireTemplateInstance
+  ShopTierExpireTemplateSettings
+  ShopTierRepeatTemplateInstance
+  ShopTierRepeatTemplateSettings
+  StateTransition
   Wallet
 }
 
@@ -365,6 +467,14 @@ input IdFilter {
   eq: ID
   in: [ID!]
   isNull: Boolean
+}
+
+type IllegalTransition implements ApiError & CommonError {
+  code: String!
+  event: String!
+  failedGuards: [String!]!
+  from: String!
+  message: String!
 }
 
 scalar Instant
@@ -427,8 +537,14 @@ type Me {
 }
 
 type Mutation {
+  applyTemplate(fingerprint: String!, instanceId: ID!, items: [TemplateItemInput!]): ApplyTemplateResult!
+  attachShopItemExpireMeta(input: CreateShopItemExpireMetaInput!, shopItemId: ID!): AttachShopItemExpireMetaResult!
+  attachShopItemWeaponMeta(input: CreateShopItemWeaponMetaInput!, shopItemId: ID!): AttachShopItemWeaponMetaResult!
+  bulkApplyTemplates(items: [TemplateApplyInput!]!): BulkApplyTemplatesResult!
+  bulkRevertShopTierToTemplate(fields: [String!], items: [BulkItemInput!]!): BulkRevertShopTierToTemplateResult!
   bulkUpdateProduct(input: UpdateProductInput!, items: [BulkItemInput!]!): BulkUpdateProductResult!
   bulkUpdateProductCategory(input: UpdateProductCategoryInput!, items: [BulkItemInput!]!): BulkUpdateProductCategoryResult!
+  bulkUpdateShopTier(input: UpdateShopTierInput!, items: [BulkItemInput!]!): BulkUpdateShopTierResult!
   cancelScheduledOperation(expectedVersion: Int!, id: ID!): CancelScheduledOperationResult!
   chargeWallet(amount: Int!, walletId: ID!): ChargeWalletResult!
   createAccount(input: CreateAccountInput!): CreateAccountResult!
@@ -437,20 +553,58 @@ type Mutation {
   createProduct(input: CreateProductInput!): CreateProductResult!
   createProductCategory(input: CreateProductCategoryInput!): CreateProductCategoryResult!
   createRewardPack(input: CreateRewardPackInput!): CreateRewardPackResult!
+  createShop(input: CreateShopInput!): CreateShopResult!
+  createShopItem(input: CreateShopItemInput!): CreateShopItemResult!
+  createShopItemKitTemplateInstance(input: CreateShopItemKitTemplateInstanceInput!): CreateShopItemKitTemplateInstanceResult!
+  createShopPurchase(input: CreateShopPurchaseInput!): CreateShopPurchaseResult!
+  createShopTier(input: CreateShopTierInput!): CreateShopTierResult!
+  createShopTierExpireTemplateInstance(input: CreateShopTierExpireTemplateInstanceInput!): CreateShopTierExpireTemplateInstanceResult!
+  createShopTierRepeatTemplateInstance(input: CreateShopTierRepeatTemplateInstanceInput!): CreateShopTierRepeatTemplateInstanceResult!
   createWallet(input: CreateWalletInput!): CreateWalletResult!
   deleteAccountBan(expectedVersion: Int!, id: ID!): DeleteAccountBanResult!
   deleteAccountSetting(expectedVersion: Int!, id: ID!): DeleteAccountSettingResult!
   deleteProduct(expectedVersion: Int!, id: ID!): DeleteProductResult!
   deleteProductCategory(expectedVersion: Int!, id: ID!): DeleteProductCategoryResult!
   deleteRewardPack(expectedVersion: Int!, id: ID!): DeleteRewardPackResult!
+  deleteShop(expectedVersion: Int!, id: ID!): DeleteShopResult!
+  deleteShopItem(expectedVersion: Int!, id: ID!): DeleteShopItemResult!
+  deleteShopItemKitTemplateInstance(expectedVersion: Int, id: ID!, mode: TemplateDeleteMode!): DeleteShopItemKitTemplateInstanceResult!
+  deleteShopTier(expectedVersion: Int!, id: ID!): DeleteShopTierResult!
+  deleteShopTierExpireTemplateInstance(expectedVersion: Int, id: ID!, mode: TemplateDeleteMode!): DeleteShopTierExpireTemplateInstanceResult!
+  deleteShopTierRepeatTemplateInstance(expectedVersion: Int, id: ID!, mode: TemplateDeleteMode!): DeleteShopTierRepeatTemplateInstanceResult!
+  deliverShopPurchase(expectedVersion: Int, id: ID!): DeliverShopPurchaseResult!
+  detachShopItemExpireMeta(expectedVersion: Int!, shopItemId: ID!): DetachShopItemExpireMetaResult!
+  detachShopItemWeaponMeta(expectedVersion: Int!, shopItemId: ID!): DetachShopItemWeaponMetaResult!
   discountProduct(expectedVersion: Int, id: ID!, percent: Int!): DiscountProductResult!
+  payShopPurchase(expectedVersion: Int, id: ID!): PayShopPurchaseResult!
+  pushShopItemOverrideToTemplate(expectedVersion: Int, field: String!, id: ID!): PushShopItemOverrideToTemplateResult!
+  pushShopTierOverrideToTemplate(expectedVersion: Int, field: String!, id: ID!): PushShopTierOverrideToTemplateResult!
+  reloadPersistedQueries: ReloadPersistedQueriesResult!
+  restoreTemplateKeys(expectedVersion: Int!, instanceId: ID!, keys: [String!]!): RestoreTemplateKeysResult!
+  revertShopItemToTemplate(expectedVersion: Int, fields: [String!], id: ID!): RevertShopItemToTemplateResult!
+  revertShopTierToTemplate(expectedVersion: Int, fields: [String!], id: ID!): RevertShopTierToTemplateResult!
   scheduleOperation(document: String!, runAt: Instant!, variables: String): ScheduleOperationResult!
+  touchShopPurchase(expectedVersion: Int, id: ID!): TouchShopPurchaseResult!
+  unlinkShopItemFromTemplate(expectedVersion: Int, id: ID!): UnlinkShopItemFromTemplateResult!
+  unlinkShopTierFromTemplate(expectedVersion: Int, id: ID!): UnlinkShopTierFromTemplateResult!
   updateAccount(expectedVersion: Int!, id: ID!, input: UpdateAccountInput!): UpdateAccountResult!
   updateAccountBan(expectedVersion: Int!, id: ID!, input: UpdateAccountBanInput!): UpdateAccountBanResult!
   updateAccountSetting(expectedVersion: Int!, id: ID!, input: UpdateAccountSettingInput!): UpdateAccountSettingResult!
   updateProduct(expectedVersion: Int!, id: ID!, input: UpdateProductInput!): UpdateProductResult!
   updateProductCategory(expectedVersion: Int!, id: ID!, input: UpdateProductCategoryInput!): UpdateProductCategoryResult!
   updateRewardPack(expectedVersion: Int!, id: ID!, input: UpdateRewardPackInput!): UpdateRewardPackResult!
+  updateShop(expectedVersion: Int!, id: ID!, input: UpdateShopInput!): UpdateShopResult!
+  updateShopItem(expectedVersion: Int!, id: ID!, input: UpdateShopItemInput!): UpdateShopItemResult!
+  updateShopItemExpireMeta(expectedVersion: Int!, input: UpdateShopItemExpireMetaInput!, shopItemId: ID!): UpdateShopItemExpireMetaResult!
+  updateShopItemKitTemplateInstance(expectedVersion: Int!, id: ID!, input: UpdateShopItemKitTemplateInstanceInput!): UpdateShopItemKitTemplateInstanceResult!
+  updateShopItemKitTemplateSettings(expectedVersion: Int!, id: ID!, input: UpdateShopItemKitTemplateSettingsInput!): UpdateShopItemKitTemplateSettingsResult!
+  updateShopItemWeaponMeta(expectedVersion: Int!, input: UpdateShopItemWeaponMetaInput!, shopItemId: ID!): UpdateShopItemWeaponMetaResult!
+  updateShopTier(expectedVersion: Int!, id: ID!, input: UpdateShopTierInput!): UpdateShopTierResult!
+  updateShopTierExpireTemplateInstance(expectedVersion: Int!, id: ID!, input: UpdateShopTierExpireTemplateInstanceInput!): UpdateShopTierExpireTemplateInstanceResult!
+  updateShopTierExpireTemplateSettings(expectedVersion: Int!, id: ID!, input: UpdateShopTierExpireTemplateSettingsInput!): UpdateShopTierExpireTemplateSettingsResult!
+  updateShopTierRepeatTemplateInstance(expectedVersion: Int!, id: ID!, input: UpdateShopTierRepeatTemplateInstanceInput!): UpdateShopTierRepeatTemplateInstanceResult!
+  updateShopTierRepeatTemplateSettings(expectedVersion: Int!, id: ID!, input: UpdateShopTierRepeatTemplateSettingsInput!): UpdateShopTierRepeatTemplateSettingsResult!
+  uploadPersistedQueries(queries: [PersistedQueryInput!]!): UploadPersistedQueriesResult!
   zeroingWallet(expectedVersion: Int, id: ID!): ZeroingWalletResult!
 }
 
@@ -479,6 +633,22 @@ type PageInfo {
   hasNextPage: Boolean!
   hasPreviousPage: Boolean!
   startCursor: String
+}
+
+union PayShopPurchaseResult = ShopPurchase | IllegalTransition | NotFound | ValidationFailed | VersionConflict
+
+type PersistedQueriesReloaded {
+  count: Int!
+}
+
+type PersistedQueriesUploaded {
+  added: Int!
+  total: Int!
+}
+
+input PersistedQueryInput {
+  hash: String!
+  query: String!
 }
 
 type Product implements Entity @searchable(fields : ["title"]) {
@@ -621,6 +791,10 @@ enum ProductPermission {
   UPDATE
 }
 
+union PushShopItemOverrideToTemplateResult = ShopItem | NotFound | ValidationFailed | VersionConflict
+
+union PushShopTierOverrideToTemplateResult = ShopTier | NotFound | ValidationFailed | VersionConflict
+
 type Query {
   account(id: ID!): Account
   accountBan(id: ID!): AccountBan
@@ -640,6 +814,34 @@ type Query {
   rewardPack(id: ID!): RewardPack
   rewardPacks(after: String, before: String, filter: RewardPackFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [RewardPackOrder!]): RewardPackConnection!
   search(first: Int = 20, query: String!, types: [SearchableType!]): [SearchHit!]!
+  shop(id: ID!): Shop
+  shopItem(id: ID!): ShopItem
+  shopItemKitTemplateInstance(id: ID!): ShopItemKitTemplateInstance
+  shopItemKitTemplateInstanceGeneratedShopItems(after: String, before: String, filter: ShopItemFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [ShopItemOrder!], shopItemKitTemplateInstanceId: ID!): ShopItemConnection!
+  shopItemKitTemplateInstances(after: String, before: String, filter: ShopItemKitTemplateInstanceFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [ShopItemKitTemplateInstanceOrder!]): ShopItemKitTemplateInstanceConnection!
+  shopItemKitTemplateSettings(id: ID!): ShopItemKitTemplateSettings
+  shopItemKitTemplateSettingsList(after: String, before: String, filter: ShopItemKitTemplateSettingsFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [ShopItemKitTemplateSettingsOrder!]): ShopItemKitTemplateSettingsConnection!
+  shopItems(after: String, before: String, filter: ShopItemFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [ShopItemOrder!]): ShopItemConnection!
+  shopPurchase(id: ID!): ShopPurchase
+  shopPurchaseTransitions(after: String, before: String, filter: StateTransitionFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [StateTransitionOrder!], shopPurchaseId: ID!): StateTransitionConnection!
+  shopPurchases(after: String, before: String, filter: ShopPurchaseFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [ShopPurchaseOrder!]): ShopPurchaseConnection!
+  shopSales(after: String, before: String, filter: ShopPurchaseFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [ShopPurchaseOrder!], shopId: ID!): ShopPurchaseConnection!
+  shopTier(id: ID!): ShopTier
+  shopTierExpireTemplateInstance(id: ID!): ShopTierExpireTemplateInstance
+  shopTierExpireTemplateInstanceGeneratedShopTiers(after: String, before: String, filter: ShopTierFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [ShopTierOrder!], shopTierExpireTemplateInstanceId: ID!): ShopTierConnection!
+  shopTierExpireTemplateInstances(after: String, before: String, filter: ShopTierExpireTemplateInstanceFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [ShopTierExpireTemplateInstanceOrder!]): ShopTierExpireTemplateInstanceConnection!
+  shopTierExpireTemplateSettings(id: ID!): ShopTierExpireTemplateSettings
+  shopTierExpireTemplateSettingsList(after: String, before: String, filter: ShopTierExpireTemplateSettingsFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [ShopTierExpireTemplateSettingsOrder!]): ShopTierExpireTemplateSettingsConnection!
+  shopTierRepeatTemplateInstance(id: ID!): ShopTierRepeatTemplateInstance
+  shopTierRepeatTemplateInstanceGeneratedShopTiers(after: String, before: String, filter: ShopTierFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [ShopTierOrder!], shopTierRepeatTemplateInstanceId: ID!): ShopTierConnection!
+  shopTierRepeatTemplateInstances(after: String, before: String, filter: ShopTierRepeatTemplateInstanceFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [ShopTierRepeatTemplateInstanceOrder!]): ShopTierRepeatTemplateInstanceConnection!
+  shopTierRepeatTemplateSettings(id: ID!): ShopTierRepeatTemplateSettings
+  shopTierRepeatTemplateSettingsList(after: String, before: String, filter: ShopTierRepeatTemplateSettingsFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [ShopTierRepeatTemplateSettingsOrder!]): ShopTierRepeatTemplateSettingsConnection!
+  shopTiers(after: String, before: String, filter: ShopTierFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [ShopTierOrder!]): ShopTierConnection!
+  shops(after: String, before: String, filter: ShopFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [ShopOrder!]): ShopConnection!
+  stateTransition(id: ID!): StateTransition
+  stateTransitions(after: String, before: String, filter: StateTransitionFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [StateTransitionOrder!]): StateTransitionConnection!
+  templatePlan(instanceId: ID!): TemplatePlan
   wallet(id: ID!): Wallet
   wallets(after: String, before: String, filter: WalletFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [WalletOrder!]): WalletConnection!
   whereUsed(id: ID!, type: EntityType!): [ReferenceGroup!]!
@@ -651,6 +853,14 @@ type ReferenceGroup {
   ids: [ID!]
   type: String!
 }
+
+union ReloadPersistedQueriesResult = PersistedQueriesReloaded | ValidationFailed
+
+union RestoreTemplateKeysResult = TemplateKeysRestored | NotFound | ValidationFailed | VersionConflict
+
+union RevertShopItemToTemplateResult = ShopItem | NotFound | ValidationFailed | VersionConflict
+
+union RevertShopTierToTemplateResult = ShopTier | NotFound | ValidationFailed | VersionConflict
 
 enum RevisionKind {
   CREATED
@@ -741,11 +951,888 @@ type SearchHit {
 enum SearchableType {
   Product
   ProductCategory
+  Shop
+}
+
+type Shop implements Entity @searchable(fields : ["name"]) {
+  availablePermissions(filter: [ShopPermission!]): [ShopPermission!]!
+  createdAt: Instant!
+  id: ID!
+  name: String! @input(required : true)
+  open: Boolean! @input(required : false)
+  sales(after: String, before: String, filter: ShopPurchaseFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [ShopPurchaseOrder!]): ShopPurchaseConnection
+  updatedAt: Instant!
+  version: Int!
+}
+
+type ShopConnection {
+  edges: [ShopEdge!]!
+  nodes: [Shop!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type ShopEdge {
+  cursor: String!
+  node: Shop!
+}
+
+input ShopFilter {
+  and: [ShopFilter!]
+  createdAt: InstantFilter
+  id: IdFilter
+  name: StringFilter
+  not: ShopFilter
+  open: BooleanFilter
+  or: [ShopFilter!]
+  updatedAt: InstantFilter
+  version: IntFilter
+}
+
+type ShopItem implements Entity @meta(types : ["ShopItemExpireMeta", "ShopItemWeaponMeta"]) @templated(templates : ["ShopItemKit"]) {
+  availablePermissions(filter: [ShopItemPermission!]): [ShopItemPermission!]!
+  createdAt: Instant!
+  expireMeta: ShopItemExpireMeta
+  history(limit: Int, offset: Int): [ShopItemHistoryEntry!]!
+  id: ID!
+  metas: [ShopItemMeta!]!
+  templateLink: TemplateLink
+  title: String! @input(required : true)
+  updatedAt: Instant!
+  version: Int!
+  weaponMeta: ShopItemWeaponMeta
+}
+
+type ShopItemConnection {
+  edges: [ShopItemEdge!]!
+  nodes: [ShopItem!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type ShopItemEdge {
+  cursor: String!
+  node: ShopItem!
+}
+
+type ShopItemExpireMeta implements Entity {
+  createdAt: Instant!
+  days: Int! @input(required : false)
+  history(limit: Int, offset: Int): [ShopItemExpireMetaHistoryEntry!]!
+  id: ID!
+  updatedAt: Instant!
+  version: Int!
+}
+
+type ShopItemExpireMetaHistoryEntry {
+  authorId: ID
+  changedFields: [String!]!
+  kind: RevisionKind!
+  occurredAt: Instant!
+  requestId: String
+  revision: Long!
+  snapshot: ShopItemExpireMeta!
+  version: Int
+}
+
+input ShopItemFilter {
+  and: [ShopItemFilter!]
+  createdAt: InstantFilter
+  hasExpireMeta: Boolean
+  hasWeaponMeta: Boolean
+  id: IdFilter
+  not: ShopItemFilter
+  or: [ShopItemFilter!]
+  title: StringFilter
+  updatedAt: InstantFilter
+  version: IntFilter
+}
+
+type ShopItemHistoryEntry {
+  authorId: ID
+  changedFields: [String!]!
+  kind: RevisionKind!
+  occurredAt: Instant!
+  requestId: String
+  revision: Long!
+  snapshot: ShopItem!
+  version: Int
+}
+
+type ShopItemKitTemplateInstance implements Entity & TemplateInstance {
+  appliedAt: Instant
+  appliedRevision: Int
+  availablePermissions(filter: [ShopItemKitTemplateInstancePermission!]): [ShopItemKitTemplateInstancePermission!]!
+  createdAt: Instant!
+  excludedKeys: [String!]!
+  generatedShopItems(after: String, before: String, filter: ShopItemFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [ShopItemOrder!]): ShopItemConnection
+  history(limit: Int, offset: Int): [ShopItemKitTemplateInstanceHistoryEntry!]!
+  id: ID!
+  params: ShopItemKitTemplateParams! @input(required : true)
+  status: TemplateStatus!
+  template: String!
+  updatedAt: Instant!
+  version: Int!
+}
+
+type ShopItemKitTemplateInstanceConnection {
+  edges: [ShopItemKitTemplateInstanceEdge!]!
+  nodes: [ShopItemKitTemplateInstance!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type ShopItemKitTemplateInstanceEdge {
+  cursor: String!
+  node: ShopItemKitTemplateInstance!
+}
+
+input ShopItemKitTemplateInstanceFilter {
+  and: [ShopItemKitTemplateInstanceFilter!]
+  appliedAt: InstantFilter
+  appliedRevision: IntFilter
+  createdAt: InstantFilter
+  id: IdFilter
+  not: ShopItemKitTemplateInstanceFilter
+  or: [ShopItemKitTemplateInstanceFilter!]
+  status: TemplateStatusFilter
+  template: StringFilter
+  updatedAt: InstantFilter
+  version: IntFilter
+}
+
+type ShopItemKitTemplateInstanceHistoryEntry {
+  authorId: ID
+  changedFields: [String!]!
+  kind: RevisionKind!
+  occurredAt: Instant!
+  requestId: String
+  revision: Long!
+  snapshot: ShopItemKitTemplateInstance!
+  version: Int
+}
+
+input ShopItemKitTemplateInstanceOrder @oneOf {
+  appliedAt: SortDirection
+  appliedRevision: SortDirection
+  createdAt: SortDirection
+  id: SortDirection
+  status: SortDirection
+  template: SortDirection
+  updatedAt: SortDirection
+  version: SortDirection
+}
+
+enum ShopItemKitTemplateInstancePermission {
+  ACTIONS_APPLY
+  ACTIONS_DELETE
+  CREATE
+  HISTORY
+  LIST
+  READ
+  RELATIONS_GENERATED_SHOP_ITEMS
+  UPDATE
+}
+
+type ShopItemKitTemplateParams {
+  count: Int!
+  prefix: String!
+}
+
+input ShopItemKitTemplateParamsInput {
+  count: Int!
+  prefix: String!
+}
+
+type ShopItemKitTemplateSettings implements Entity {
+  availablePermissions(filter: [ShopItemKitTemplateSettingsPermission!]): [ShopItemKitTemplateSettingsPermission!]!
+  createdAt: Instant!
+  history(limit: Int, offset: Int): [ShopItemKitTemplateSettingsHistoryEntry!]!
+  id: ID!
+  settings: ShopItemKitTemplateSettingsData! @input(required : true)
+  template: String!
+  updatedAt: Instant!
+  version: Int!
+}
+
+type ShopItemKitTemplateSettingsConnection {
+  edges: [ShopItemKitTemplateSettingsEdge!]!
+  nodes: [ShopItemKitTemplateSettings!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type ShopItemKitTemplateSettingsData {
+  damage: Int!
+  weapon: String!
+}
+
+input ShopItemKitTemplateSettingsDataInput {
+  damage: Int!
+  weapon: String!
+}
+
+type ShopItemKitTemplateSettingsEdge {
+  cursor: String!
+  node: ShopItemKitTemplateSettings!
+}
+
+input ShopItemKitTemplateSettingsFilter {
+  and: [ShopItemKitTemplateSettingsFilter!]
+  createdAt: InstantFilter
+  id: IdFilter
+  not: ShopItemKitTemplateSettingsFilter
+  or: [ShopItemKitTemplateSettingsFilter!]
+  template: StringFilter
+  updatedAt: InstantFilter
+  version: IntFilter
+}
+
+type ShopItemKitTemplateSettingsHistoryEntry {
+  authorId: ID
+  changedFields: [String!]!
+  kind: RevisionKind!
+  occurredAt: Instant!
+  requestId: String
+  revision: Long!
+  snapshot: ShopItemKitTemplateSettings!
+  version: Int
+}
+
+input ShopItemKitTemplateSettingsOrder @oneOf {
+  createdAt: SortDirection
+  id: SortDirection
+  template: SortDirection
+  updatedAt: SortDirection
+  version: SortDirection
+}
+
+enum ShopItemKitTemplateSettingsPermission {
+  HISTORY
+  LIST
+  READ
+  UPDATE
+}
+
+union ShopItemMeta = ShopItemExpireMeta | ShopItemWeaponMeta
+
+input ShopItemOrder @oneOf {
+  createdAt: SortDirection
+  id: SortDirection
+  title: SortDirection
+  updatedAt: SortDirection
+  version: SortDirection
+}
+
+enum ShopItemPermission {
+  ACTIONS_PUSH_OVERRIDE_TO_TEMPLATE
+  ACTIONS_REVERT_TO_TEMPLATE
+  ACTIONS_UNLINK_FROM_TEMPLATE
+  CREATE
+  DELETE
+  HISTORY
+  LIST
+  READ
+  UPDATE
+}
+
+type ShopItemWeaponMeta implements Entity {
+  createdAt: Instant!
+  damage: Int! @input(required : false)
+  history(limit: Int, offset: Int): [ShopItemWeaponMetaHistoryEntry!]!
+  id: ID!
+  updatedAt: Instant!
+  version: Int!
+  weapon: String! @input(required : true)
+}
+
+type ShopItemWeaponMetaHistoryEntry {
+  authorId: ID
+  changedFields: [String!]!
+  kind: RevisionKind!
+  occurredAt: Instant!
+  requestId: String
+  revision: Long!
+  snapshot: ShopItemWeaponMeta!
+  version: Int
+}
+
+input ShopOrder @oneOf {
+  createdAt: SortDirection
+  id: SortDirection
+  name: SortDirection
+  open: SortDirection
+  updatedAt: SortDirection
+  version: SortDirection
+}
+
+enum ShopPermission {
+  CREATE
+  DELETE
+  LIST
+  READ
+  RELATIONS_SALES
+  UPDATE
+}
+
+type ShopPurchase implements Entity @meta(types : ["ShopPurchaseErrorMeta"]) {
+  availablePermissions(filter: [ShopPurchasePermission!]): [ShopPurchasePermission!]!
+  createdAt: Instant!
+  customer: Account @input(required : true)
+  errorMeta: ShopPurchaseErrorMeta
+  id: ID!
+  metas: [ShopPurchaseMeta!]!
+  note: String @input(required : false) @restricted
+  shop: Shop @input(required : true)
+  state: ShopPurchaseState! @stateMachine(initial : "NEW", name : "ShopPurchaseMachine", terminal : ["CANCELLED", "DELIVERED"])
+  stateDeadline: Instant
+  stateEnteredAt: Instant!
+  total: Int! @input(required : false)
+  transitions(after: String, before: String, filter: StateTransitionFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [StateTransitionOrder!]): StateTransitionConnection
+  updatedAt: Instant!
+  version: Int!
+}
+
+type ShopPurchaseConnection {
+  edges: [ShopPurchaseEdge!]!
+  nodes: [ShopPurchase!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type ShopPurchaseEdge {
+  cursor: String!
+  node: ShopPurchase!
+}
+
+type ShopPurchaseErrorMeta implements Entity {
+  createdAt: Instant!
+  id: ID!
+  reason: String!
+  reasonCode: Int!
+  updatedAt: Instant!
+  version: Int!
+}
+
+input ShopPurchaseFilter {
+  and: [ShopPurchaseFilter!]
+  createdAt: InstantFilter
+  customer: AccountFilter
+  hasErrorMeta: Boolean
+  id: IdFilter
+  not: ShopPurchaseFilter
+  note: StringFilter
+  or: [ShopPurchaseFilter!]
+  shop: ShopFilter
+  state: ShopPurchaseStateFilter
+  stateDeadline: InstantFilter
+  stateEnteredAt: InstantFilter
+  total: IntFilter
+  updatedAt: InstantFilter
+  version: IntFilter
+}
+
+union ShopPurchaseMeta = ShopPurchaseErrorMeta
+
+input ShopPurchaseOrder @oneOf {
+  createdAt: SortDirection
+  customer: AccountOrder
+  id: SortDirection
+  note: SortDirection
+  shop: ShopOrder
+  state: SortDirection
+  stateDeadline: SortDirection
+  stateEnteredAt: SortDirection
+  total: SortDirection
+  updatedAt: SortDirection
+  version: SortDirection
+}
+
+enum ShopPurchasePermission {
+  ACTIONS_DELIVER
+  ACTIONS_PAY
+  ACTIONS_TOUCH
+  CREATE
+  FIELDS_ERROR_META_READ
+  FIELDS_NOTE_READ
+  FIELDS_NOTE_WRITE
+  LIST
+  READ
+  RELATIONS_TRANSITIONS
+}
+
+enum ShopPurchaseState {
+  CANCELLED
+  DELIVERED
+  NEW
+  PAID
+}
+
+input ShopPurchaseStateFilter {
+  eq: ShopPurchaseState
+  in: [ShopPurchaseState!]
+  isNull: Boolean
+}
+
+type ShopTier implements Entity @templated(templates : ["ShopTierExpire", "ShopTierRepeat"]) {
+  availablePermissions(filter: [ShopTierPermission!]): [ShopTierPermission!]!
+  condition: String @input(required : false)
+  content: String! @input(required : false)
+  createdAt: Instant!
+  history(limit: Int, offset: Int): [ShopTierHistoryEntry!]!
+  id: ID!
+  level: Int! @input(required : false)
+  shop: Shop @input(required : true)
+  templateLink: TemplateLink
+  updatedAt: Instant!
+  version: Int!
+}
+
+type ShopTierBulkUpdated {
+  items: [ShopTier!]!
+}
+
+type ShopTierConnection {
+  edges: [ShopTierEdge!]!
+  nodes: [ShopTier!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type ShopTierEdge {
+  cursor: String!
+  node: ShopTier!
+}
+
+type ShopTierExpireTemplateInstance implements Entity & TemplateInstance {
+  appliedAt: Instant
+  appliedRevision: Int
+  availablePermissions(filter: [ShopTierExpireTemplateInstancePermission!]): [ShopTierExpireTemplateInstancePermission!]!
+  createdAt: Instant!
+  excludedKeys: [String!]!
+  generatedShopTiers(after: String, before: String, filter: ShopTierFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [ShopTierOrder!]): ShopTierConnection
+  history(limit: Int, offset: Int): [ShopTierExpireTemplateInstanceHistoryEntry!]!
+  id: ID!
+  params: ShopTierExpireTemplateParams! @input(required : true)
+  status: TemplateStatus!
+  template: String!
+  updatedAt: Instant!
+  version: Int!
+}
+
+type ShopTierExpireTemplateInstanceConnection {
+  edges: [ShopTierExpireTemplateInstanceEdge!]!
+  nodes: [ShopTierExpireTemplateInstance!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type ShopTierExpireTemplateInstanceEdge {
+  cursor: String!
+  node: ShopTierExpireTemplateInstance!
+}
+
+input ShopTierExpireTemplateInstanceFilter {
+  and: [ShopTierExpireTemplateInstanceFilter!]
+  appliedAt: InstantFilter
+  appliedRevision: IntFilter
+  createdAt: InstantFilter
+  id: IdFilter
+  not: ShopTierExpireTemplateInstanceFilter
+  or: [ShopTierExpireTemplateInstanceFilter!]
+  status: TemplateStatusFilter
+  template: StringFilter
+  updatedAt: InstantFilter
+  version: IntFilter
+}
+
+type ShopTierExpireTemplateInstanceHistoryEntry {
+  authorId: ID
+  changedFields: [String!]!
+  kind: RevisionKind!
+  occurredAt: Instant!
+  requestId: String
+  revision: Long!
+  snapshot: ShopTierExpireTemplateInstance!
+  version: Int
+}
+
+input ShopTierExpireTemplateInstanceOrder @oneOf {
+  appliedAt: SortDirection
+  appliedRevision: SortDirection
+  createdAt: SortDirection
+  id: SortDirection
+  status: SortDirection
+  template: SortDirection
+  updatedAt: SortDirection
+  version: SortDirection
+}
+
+enum ShopTierExpireTemplateInstancePermission {
+  ACTIONS_APPLY
+  ACTIONS_DELETE
+  CREATE
+  HISTORY
+  LIST
+  READ
+  RELATIONS_GENERATED_SHOP_TIERS
+  UPDATE
+}
+
+type ShopTierExpireTemplateParams {
+  content: String!
+  levels: [Int!]!
+  shopId: ID!
+}
+
+input ShopTierExpireTemplateParamsInput {
+  content: String!
+  levels: [Int!]!
+  shopId: ID! @ref(type : "Shop")
+}
+
+type ShopTierExpireTemplateSettings implements Entity {
+  availablePermissions(filter: [ShopTierExpireTemplateSettingsPermission!]): [ShopTierExpireTemplateSettingsPermission!]!
+  createdAt: Instant!
+  history(limit: Int, offset: Int): [ShopTierExpireTemplateSettingsHistoryEntry!]!
+  id: ID!
+  settings: ShopTierExpireTemplateSettingsData! @input(required : true)
+  template: String!
+  updatedAt: Instant!
+  version: Int!
+}
+
+type ShopTierExpireTemplateSettingsConnection {
+  edges: [ShopTierExpireTemplateSettingsEdge!]!
+  nodes: [ShopTierExpireTemplateSettings!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type ShopTierExpireTemplateSettingsData {
+  condition: String!
+}
+
+input ShopTierExpireTemplateSettingsDataInput {
+  condition: String!
+}
+
+type ShopTierExpireTemplateSettingsEdge {
+  cursor: String!
+  node: ShopTierExpireTemplateSettings!
+}
+
+input ShopTierExpireTemplateSettingsFilter {
+  and: [ShopTierExpireTemplateSettingsFilter!]
+  createdAt: InstantFilter
+  id: IdFilter
+  not: ShopTierExpireTemplateSettingsFilter
+  or: [ShopTierExpireTemplateSettingsFilter!]
+  template: StringFilter
+  updatedAt: InstantFilter
+  version: IntFilter
+}
+
+type ShopTierExpireTemplateSettingsHistoryEntry {
+  authorId: ID
+  changedFields: [String!]!
+  kind: RevisionKind!
+  occurredAt: Instant!
+  requestId: String
+  revision: Long!
+  snapshot: ShopTierExpireTemplateSettings!
+  version: Int
+}
+
+input ShopTierExpireTemplateSettingsOrder @oneOf {
+  createdAt: SortDirection
+  id: SortDirection
+  template: SortDirection
+  updatedAt: SortDirection
+  version: SortDirection
+}
+
+enum ShopTierExpireTemplateSettingsPermission {
+  HISTORY
+  LIST
+  READ
+  UPDATE
+}
+
+input ShopTierFilter {
+  and: [ShopTierFilter!]
+  condition: StringFilter
+  content: StringFilter
+  createdAt: InstantFilter
+  id: IdFilter
+  level: IntFilter
+  not: ShopTierFilter
+  or: [ShopTierFilter!]
+  shop: ShopFilter
+  updatedAt: InstantFilter
+  version: IntFilter
+}
+
+type ShopTierHistoryEntry {
+  authorId: ID
+  changedFields: [String!]!
+  kind: RevisionKind!
+  occurredAt: Instant!
+  requestId: String
+  revision: Long!
+  snapshot: ShopTier!
+  version: Int
+}
+
+input ShopTierOrder @oneOf {
+  condition: SortDirection
+  content: SortDirection
+  createdAt: SortDirection
+  id: SortDirection
+  level: SortDirection
+  shop: ShopOrder
+  updatedAt: SortDirection
+  version: SortDirection
+}
+
+enum ShopTierPermission {
+  ACTIONS_PUSH_OVERRIDE_TO_TEMPLATE
+  ACTIONS_REVERT_TO_TEMPLATE
+  ACTIONS_UNLINK_FROM_TEMPLATE
+  CREATE
+  DELETE
+  HISTORY
+  LIST
+  READ
+  UPDATE
+}
+
+type ShopTierRepeatTemplateInstance implements Entity & TemplateInstance {
+  appliedAt: Instant
+  appliedRevision: Int
+  availablePermissions(filter: [ShopTierRepeatTemplateInstancePermission!]): [ShopTierRepeatTemplateInstancePermission!]!
+  createdAt: Instant!
+  excludedKeys: [String!]!
+  generatedShopTiers(after: String, before: String, filter: ShopTierFilter, first: Int, last: Int, limit: Int, offset: Int, orderBy: [ShopTierOrder!]): ShopTierConnection
+  history(limit: Int, offset: Int): [ShopTierRepeatTemplateInstanceHistoryEntry!]!
+  id: ID!
+  params: ShopTierRepeatTemplateParams! @input(required : true)
+  status: TemplateStatus!
+  template: String!
+  updatedAt: Instant!
+  version: Int!
+}
+
+type ShopTierRepeatTemplateInstanceConnection {
+  edges: [ShopTierRepeatTemplateInstanceEdge!]!
+  nodes: [ShopTierRepeatTemplateInstance!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type ShopTierRepeatTemplateInstanceEdge {
+  cursor: String!
+  node: ShopTierRepeatTemplateInstance!
+}
+
+input ShopTierRepeatTemplateInstanceFilter {
+  and: [ShopTierRepeatTemplateInstanceFilter!]
+  appliedAt: InstantFilter
+  appliedRevision: IntFilter
+  createdAt: InstantFilter
+  id: IdFilter
+  not: ShopTierRepeatTemplateInstanceFilter
+  or: [ShopTierRepeatTemplateInstanceFilter!]
+  status: TemplateStatusFilter
+  template: StringFilter
+  updatedAt: InstantFilter
+  version: IntFilter
+}
+
+type ShopTierRepeatTemplateInstanceHistoryEntry {
+  authorId: ID
+  changedFields: [String!]!
+  kind: RevisionKind!
+  occurredAt: Instant!
+  requestId: String
+  revision: Long!
+  snapshot: ShopTierRepeatTemplateInstance!
+  version: Int
+}
+
+input ShopTierRepeatTemplateInstanceOrder @oneOf {
+  appliedAt: SortDirection
+  appliedRevision: SortDirection
+  createdAt: SortDirection
+  id: SortDirection
+  status: SortDirection
+  template: SortDirection
+  updatedAt: SortDirection
+  version: SortDirection
+}
+
+enum ShopTierRepeatTemplateInstancePermission {
+  ACTIONS_APPLY
+  ACTIONS_DELETE
+  CREATE
+  HISTORY
+  LIST
+  READ
+  RELATIONS_GENERATED_SHOP_TIERS
+  UPDATE
+}
+
+type ShopTierRepeatTemplateParams {
+  content: String!
+  endLevel: Int!
+  period: Int!
+  shopId: ID!
+  startLevel: Int!
+}
+
+input ShopTierRepeatTemplateParamsInput {
+  content: String!
+  endLevel: Int!
+  period: Int!
+  shopId: ID! @ref(type : "Shop")
+  startLevel: Int!
+}
+
+type ShopTierRepeatTemplateSettings implements Entity {
+  availablePermissions(filter: [ShopTierRepeatTemplateSettingsPermission!]): [ShopTierRepeatTemplateSettingsPermission!]!
+  createdAt: Instant!
+  history(limit: Int, offset: Int): [ShopTierRepeatTemplateSettingsHistoryEntry!]!
+  id: ID!
+  settings: ShopTierRepeatTemplateSettingsData! @input(required : true)
+  template: String!
+  updatedAt: Instant!
+  version: Int!
+}
+
+type ShopTierRepeatTemplateSettingsConnection {
+  edges: [ShopTierRepeatTemplateSettingsEdge!]!
+  nodes: [ShopTierRepeatTemplateSettings!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type ShopTierRepeatTemplateSettingsData {
+  condition: String!
+}
+
+input ShopTierRepeatTemplateSettingsDataInput {
+  condition: String!
+}
+
+type ShopTierRepeatTemplateSettingsEdge {
+  cursor: String!
+  node: ShopTierRepeatTemplateSettings!
+}
+
+input ShopTierRepeatTemplateSettingsFilter {
+  and: [ShopTierRepeatTemplateSettingsFilter!]
+  createdAt: InstantFilter
+  id: IdFilter
+  not: ShopTierRepeatTemplateSettingsFilter
+  or: [ShopTierRepeatTemplateSettingsFilter!]
+  template: StringFilter
+  updatedAt: InstantFilter
+  version: IntFilter
+}
+
+type ShopTierRepeatTemplateSettingsHistoryEntry {
+  authorId: ID
+  changedFields: [String!]!
+  kind: RevisionKind!
+  occurredAt: Instant!
+  requestId: String
+  revision: Long!
+  snapshot: ShopTierRepeatTemplateSettings!
+  version: Int
+}
+
+input ShopTierRepeatTemplateSettingsOrder @oneOf {
+  createdAt: SortDirection
+  id: SortDirection
+  template: SortDirection
+  updatedAt: SortDirection
+  version: SortDirection
+}
+
+enum ShopTierRepeatTemplateSettingsPermission {
+  HISTORY
+  LIST
+  READ
+  UPDATE
 }
 
 enum SortDirection {
   ASC
   DESC
+}
+
+type StateTransition implements Entity {
+  authorId: ID
+  availablePermissions(filter: [StateTransitionPermission!]): [StateTransitionPermission!]!
+  createdAt: Instant!
+  entityId: ID!
+  event: String!
+  fromState: String!
+  guards: [String!]!
+  id: ID!
+  machine: String!
+  requestId: String
+  toState: String!
+  updatedAt: Instant!
+  version: Int!
+}
+
+type StateTransitionConnection {
+  edges: [StateTransitionEdge!]!
+  nodes: [StateTransition!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type StateTransitionEdge {
+  cursor: String!
+  node: StateTransition!
+}
+
+input StateTransitionFilter {
+  and: [StateTransitionFilter!]
+  authorId: IdFilter
+  createdAt: InstantFilter
+  entityId: IdFilter
+  event: StringFilter
+  fromState: StringFilter
+  id: IdFilter
+  machine: StringFilter
+  not: StateTransitionFilter
+  or: [StateTransitionFilter!]
+  requestId: StringFilter
+  toState: StringFilter
+  updatedAt: InstantFilter
+  version: IntFilter
+}
+
+input StateTransitionOrder @oneOf {
+  authorId: SortDirection
+  createdAt: SortDirection
+  entityId: SortDirection
+  event: SortDirection
+  fromState: SortDirection
+  id: SortDirection
+  machine: SortDirection
+  requestId: SortDirection
+  toState: SortDirection
+  updatedAt: SortDirection
+  version: SortDirection
+}
+
+enum StateTransitionPermission {
+  LIST
+  READ
 }
 
 input StringFilter {
@@ -770,6 +1857,133 @@ input StringRange {
 type Subscription {
   accountSettingChanged: AccountSetting!
 }
+
+enum TemplateAction {
+  CONFLICT
+  CREATE
+  DELETE
+  EXCLUDED
+  SKIP
+  UPDATE
+}
+
+type TemplateApplied {
+  created: Int!
+  deleted: Int!
+  instance: TemplateInstance!
+  skipped: [String!]!
+  updated: Int!
+}
+
+input TemplateApplyInput {
+  fingerprint: String!
+  instanceId: ID!
+}
+
+type TemplateConflict implements ApiError & DomainError {
+  code: String!
+  keys: [String!]!
+  message: String!
+}
+
+enum TemplateConflictReason {
+  DELETE_OVERRIDDEN
+  REFERENCE_MISSING
+  SLOT_FOREIGN
+  SLOT_UNMANAGED
+}
+
+enum TemplateConflictResolve {
+  DELETE
+  UNLINK
+}
+
+enum TemplateDeleteMode {
+  DELETE_GENERATED
+  UNLINK
+}
+
+type TemplateFieldChange {
+  field: String!
+  from: String!
+  overridden: Boolean!
+  to: String!
+}
+
+type TemplateFieldState {
+  field: String!
+  overridden: Boolean!
+  reversible: Boolean!
+  value: String
+}
+
+interface TemplateInstance {
+  appliedAt: Instant
+  appliedRevision: Int
+  excludedKeys: [String!]!
+  id: ID!
+  status: TemplateStatus!
+  template: String!
+  version: Int!
+}
+
+input TemplateItemInput {
+  key: String!
+  overwriteFields: [String!]
+  resolve: TemplateConflictResolve
+  skip: Boolean
+  takeover: Boolean
+}
+
+type TemplateKeysRestored {
+  instance: TemplateInstance!
+}
+
+type TemplateLink {
+  fields: [TemplateFieldState!]!
+  instance: TemplateInstance
+  key: String!
+  overrides: [String!]!
+}
+
+type TemplatePlan {
+  fingerprint: String!
+  instance: TemplateInstance!
+  items: [TemplatePlanItem!]!
+  unchangedCount: Int!
+}
+
+type TemplatePlanItem {
+  action: TemplateAction!
+  changes: [TemplateFieldChange!]!
+  id: ID
+  key: String!
+  occupantId: ID
+  reason: TemplateConflictReason
+  type: String!
+}
+
+enum TemplateStatus {
+  NEVER_APPLIED
+  STALE
+  UP_TO_DATE
+}
+
+input TemplateStatusFilter {
+  eq: TemplateStatus
+  in: [TemplateStatus!]
+  isNull: Boolean
+}
+
+type TemplatesApplied {
+  items: [TemplateApplied!]!
+}
+
+union TouchShopPurchaseResult = ShopPurchase | IllegalTransition | NotFound | ValidationFailed | VersionConflict
+
+union UnlinkShopItemFromTemplateResult = ShopItem | NotFound | ValidationFailed | VersionConflict
+
+union UnlinkShopTierFromTemplateResult = ShopTier | NotFound | ValidationFailed | VersionConflict
 
 input UpdateAccountBanInput {
   accountId: ID @ref(type : "Account")
@@ -817,6 +2031,79 @@ input UpdateRewardPackInput {
 }
 
 union UpdateRewardPackResult = RewardPack | NotFound | ValidationFailed | VersionConflict
+
+input UpdateShopInput {
+  name: String
+  open: Boolean
+}
+
+input UpdateShopItemExpireMetaInput {
+  days: Int
+}
+
+union UpdateShopItemExpireMetaResult = ShopItemExpireMeta | NotFound | ValidationFailed | VersionConflict
+
+input UpdateShopItemInput {
+  title: String
+}
+
+input UpdateShopItemKitTemplateInstanceInput {
+  params: ShopItemKitTemplateParamsInput
+}
+
+union UpdateShopItemKitTemplateInstanceResult = ShopItemKitTemplateInstance | NotFound | ValidationFailed | VersionConflict
+
+input UpdateShopItemKitTemplateSettingsInput {
+  settings: ShopItemKitTemplateSettingsDataInput
+}
+
+union UpdateShopItemKitTemplateSettingsResult = ShopItemKitTemplateSettings | NotFound | ValidationFailed | VersionConflict
+
+union UpdateShopItemResult = ShopItem | NotFound | ValidationFailed | VersionConflict
+
+input UpdateShopItemWeaponMetaInput {
+  damage: Int
+  weapon: String
+}
+
+union UpdateShopItemWeaponMetaResult = ShopItemWeaponMeta | NotFound | ValidationFailed | VersionConflict
+
+union UpdateShopResult = Shop | NotFound | ValidationFailed | VersionConflict
+
+input UpdateShopTierExpireTemplateInstanceInput {
+  params: ShopTierExpireTemplateParamsInput
+}
+
+union UpdateShopTierExpireTemplateInstanceResult = ShopTierExpireTemplateInstance | NotFound | ValidationFailed | VersionConflict
+
+input UpdateShopTierExpireTemplateSettingsInput {
+  settings: ShopTierExpireTemplateSettingsDataInput
+}
+
+union UpdateShopTierExpireTemplateSettingsResult = ShopTierExpireTemplateSettings | NotFound | ValidationFailed | VersionConflict
+
+input UpdateShopTierInput {
+  condition: String
+  content: String
+  level: Int
+  shopId: ID @ref(type : "Shop")
+}
+
+input UpdateShopTierRepeatTemplateInstanceInput {
+  params: ShopTierRepeatTemplateParamsInput
+}
+
+union UpdateShopTierRepeatTemplateInstanceResult = ShopTierRepeatTemplateInstance | NotFound | ValidationFailed | VersionConflict
+
+input UpdateShopTierRepeatTemplateSettingsInput {
+  settings: ShopTierRepeatTemplateSettingsDataInput
+}
+
+union UpdateShopTierRepeatTemplateSettingsResult = ShopTierRepeatTemplateSettings | NotFound | ValidationFailed | VersionConflict
+
+union UpdateShopTierResult = ShopTier | NotFound | ValidationFailed | VersionConflict
+
+union UploadPersistedQueriesResult = PersistedQueriesUploaded | ValidationFailed
 
 type ValidationFailed implements ApiError & CommonError {
   code: String!
@@ -899,8 +2186,14 @@ union ZeroingWalletResult = Wallet | NotFound | ValidationFailed | VersionConfli
 
 directive @input(required: Boolean) on FIELD_DEFINITION
 
+directive @meta(types: [String!]!) on OBJECT
+
 directive @ref(type: String!) on ARGUMENT_DEFINITION | INPUT_FIELD_DEFINITION
 
 directive @restricted on FIELD_DEFINITION | INPUT_FIELD_DEFINITION
 
 directive @searchable(fields: [String!]!) on OBJECT
+
+directive @stateMachine(initial: String!, name: String!, terminal: [String!]!) on FIELD_DEFINITION
+
+directive @templated(templates: [String!]!) on OBJECT

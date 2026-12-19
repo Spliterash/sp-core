@@ -107,7 +107,8 @@ class SpCoreApiAutoConfiguration {
         catalog: ru.spliterash.core.security.policy.PermissionCatalog,
         history: ObjectProvider<ru.spliterash.core.data.audit.HistoryReader>,
         scheduled: ObjectProvider<ScheduledOperations>,
-    ): RuntimeWiringConfigurer = ApiWiring(registry, schema, engine, transaction, errors, policy, properties, loaders, search, groups, reads, catalog, history.ifAvailable) { scheduled.ifAvailable }
+        runtimeMutations: ObjectProvider<RuntimeMutation>,
+    ): RuntimeWiringConfigurer = ApiWiring(registry, schema, engine, transaction, errors, policy, properties, loaders, search, groups, reads, catalog, history.ifAvailable, { scheduled.ifAvailable }) { runtimeMutations.orderedStream().toList() }
 
     @Bean
     @ConditionalOnBean(Outbox::class)

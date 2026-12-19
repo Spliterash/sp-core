@@ -1,0 +1,27 @@
+role: customer
+extends: [default]
+grants:
+  Shop:
+    read: true
+    list: true
+    relations:
+      sales: true
+  ShopItem:
+    read: true
+    list: true
+  ShopPurchase:
+    create: customer.id == $currentAccountId
+    read: customer.id == $currentAccountId
+    list: true
+    actions:
+      pay: customer.id == $currentAccountId
+      touch: customer.id == $currentAccountId
+    relations:
+      transitions: true
+    fields:
+      note:
+        read: customer.id == $currentAccountId
+        write: customer.id == $currentAccountId
+  # The journal rows carry the event and the states only; the relation above decides whose rows a customer reaches.
+  StateTransition:
+    read: true

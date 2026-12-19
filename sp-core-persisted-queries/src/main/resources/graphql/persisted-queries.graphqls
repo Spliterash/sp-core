@@ -1,0 +1,22 @@
+input PersistedQueryInput {
+  hash: String!
+  query: String!
+}
+
+type PersistedQueriesUploaded {
+  added: Int!
+  total: Int!
+}
+
+type PersistedQueriesReloaded {
+  count: Int!
+}
+
+union UploadPersistedQueriesResult = PersistedQueriesUploaded | ValidationFailed
+
+union ReloadPersistedQueriesResult = PersistedQueriesReloaded | ValidationFailed
+
+extend type Mutation {
+  uploadPersistedQueries(queries: [PersistedQueryInput!]!): UploadPersistedQueriesResult!
+  reloadPersistedQueries: ReloadPersistedQueriesResult!
+}

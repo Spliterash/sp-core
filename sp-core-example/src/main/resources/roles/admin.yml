@@ -56,13 +56,107 @@ grants:
     list: true
     read: true
     update: true
+  Shop:
+    create: true
+    delete: true
+    list: true
+    read: true
+    relations:
+      sales: true
+    update: true
+  ShopItem:
+    actions:
+      pushOverrideToTemplate: true
+      revertToTemplate: true
+      unlinkFromTemplate: true
+    create: true
+    delete: true
+    history: true
+    list: true
+    read: true
+    update: true
+  ShopItemKitTemplateInstance:
+    actions:
+      apply: true
+      delete: true
+    create: true
+    list: true
+    read: true
+    relations:
+      generatedShopItems: true
+    update: true
+  ShopItemKitTemplateSettings:
+    list: true
+    read: true
+    update: true
+  ShopPurchase:
+    actions:
+      deliver: true
+      pay: true
+      touch: true
+    create: true
+    fields:
+      errorMeta:
+        read: true
+      note:
+        read: true
+        write: true
+    list: true
+    read: true
+    relations:
+      transitions: true
+  StateTransition:
+    list: true
+    read: true
   Wallet:
     actions:
       zeroing: true
     create: true
     list: true
     read: true
+  ShopTier:
+    actions:
+      pushOverrideToTemplate: true
+      revertToTemplate: true
+      unlinkFromTemplate: true
+    create: true
+    delete: true
+    history: true
+    list: true
+    read: true
+    update: true
+  ShopTierExpireTemplateInstance:
+    actions:
+      apply: true
+      delete: true
+    create: true
+    list: true
+    read: true
+    relations:
+      generatedShopTiers: true
+    update: true
+  ShopTierExpireTemplateSettings:
+    list: true
+    read: true
+    update: true
+  ShopTierRepeatTemplateInstance:
+    actions:
+      apply: true
+      delete: true
+    create: true
+    list: true
+    read: true
+    relations:
+      generatedShopTiers: true
+    update: true
+  ShopTierRepeatTemplateSettings:
+    list: true
+    read: true
+    update: true
 global:
+  customQuery: true
+  reloadPersistedQueries: true
   scheduleOperation: true
+  uploadPersistedQueries: true
   cancelScheduledOperation: true
   chargeWallet: true

@@ -13,23 +13,24 @@ class ConstraintCatalogVerifier(private val dataSource: DataSource, private val 
     fun problems(): List<String> {
         val catalog = manifest().constraints
         val tables = manifest().entities.map { it.table }.distinct()
-        val found = HashMap<String, String>()
+        // Constraint names are unique per table only: the embedded template link has the same foreign key name in every templated table.
+        val found = HashSet<Pair<String, String>>()
         dataSource.connection.use { connection ->
             connection.prepareStatement(SQL).use { statement ->
                 val array = connection.createArrayOf("text", tables.toTypedArray())
                 statement.setArray(1, array)
                 statement.setArray(2, array)
-                statement.executeQuery().use { rs -> while (rs.next()) found[rs.getString("name")] = rs.getString("table_name") }
+                statement.executeQuery().use { rs -> while (rs.next()) found += rs.getString("table_name") to rs.getString("name") }
             }
         }
         val problems = ArrayList<String>()
-        for ((name, table) in found.toSortedMap()) {
-            if (catalog.none { it.name == name } && !(name.endsWith("_check") && name.startsWith(table + "_"))) {
+        for ((table, name) in found.sortedWith(compareBy({ it.second }, { it.first }))) {
+            if (catalog.none { it.name == name && it.table == table } && !(name.endsWith("_check") && name.startsWith(table + "_"))) {
                 problems += "The database constraint $name of $table is not in the constraint catalog; declare it with @UniqueConstraint, a named foreign key or @DbConstraint"
             }
         }
         for (c in catalog.sortedBy { it.name }) {
-            if (c.name !in found) problems += "The catalog constraint ${c.name} of ${c.entity} (table ${c.table}) does not exist in the database"
+            if (c.table to c.name !in found) problems += "The catalog constraint ${c.name} of ${c.entity} (table ${c.table}) does not exist in the database"
         }
         return problems
     }

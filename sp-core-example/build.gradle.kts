@@ -21,13 +21,16 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-graphql")
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
+    // bootRun starts the PostgreSQL of compose.yaml; the jar and the tests do not need it.
+    developmentOnly(platform(libs.spring.boot.bom))
+    developmentOnly(libs.spring.boot.docker.compose)
 
     testImplementation(project(":sp-core-test"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-spCore { migrations { basePackages.add("ru.spliterash.core.example") } }
+spCore { migrations { basePackages.addAll("ru.spliterash.core.example", "ru.spliterash.core.statemachine", "ru.spliterash.core.templates") } }
 
 abstract class BootJarArgument : CommandLineArgumentProvider {
     @get:Input

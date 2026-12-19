@@ -11,4 +11,7 @@ dependencies {
     testImplementation(libs.kctfork.ksp)
     testImplementation(project(":sp-core-core"))
     testImplementation(project(":sp-core-graphql"))
+    testImplementation(project(":sp-core-state-machine"))
+    testImplementation(project(":sp-core-meta"))
+    testImplementation(project(":sp-core-templates"))
 }

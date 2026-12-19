@@ -22,6 +22,13 @@ class ApiModelException(message: String) : RuntimeException(message)
 private const val P = "ru.spliterash.core.annotations."
 private const val ENTITY = "jakarta.persistence.Entity"
 private const val BASE_ENTITY = "ru.spliterash.core.data.entity.BaseEntity"
+private const val STATE_HOLDER = "ru.spliterash.core.statemachine.StateHolder"
+private const val STATE_MACHINE = "ru.spliterash.core.statemachine.StateMachine"
+private val STATE_FIELDS = setOf("state", "stateEnteredAt", "stateDeadline")
+private const val TEMPLATE_DEFINITION = "ru.spliterash.core.templates.TemplateDefinition"
+private const val TEMPLATE_LINK = "ru.spliterash.core.templates.TemplateLink"
+private const val TEMPLATE_STATUS = "ru.spliterash.core.templates.TemplateStatus"
+private const val TEMPLATE_DELETE_MODE = "ru.spliterash.core.templates.TemplateDeleteMode"
 
 /** Reads the declarations of a module into a [ModuleModel], checking the rules of the API (design, section 1). */
 class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
@@ -33,14 +40,22 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
     private fun fail(where: Any?, message: String): Nothing = throw ApiModelException("$where: $message")
 
     fun extract(): ModuleModel {
-        val apiClasses = resolver.getSymbolsWithAnnotation(P + "Api").filterIsInstance<KSClassDeclaration>().sortedBy { it.qualifiedName!!.asString() }.toList()
+        val apiClasses = (resolver.getSymbolsWithAnnotation(P + "Api") + resolver.getSymbolsWithAnnotation(P + "Meta")).filterIsInstance<KSClassDeclaration>()
+            .distinctBy { it.qualifiedName!!.asString() }.sortedBy { it.qualifiedName!!.asString() }.toList()
         // Names first: references between entities are resolved by name.
         for (c in apiClasses) entityNames[c.qualifiedName!!.asString()] = apiName(c)
         val allEntities = resolver.getSymbolsWithAnnotation(ENTITY).filterIsInstance<KSClassDeclaration>().toList()
+        val templates = templateDecls()
+        for (t in templates) {
+            entityNames[t.instanceFqn] = t.name + "TemplateInstance"
+            entityNames[t.settingsEntityFqn] = t.name + "TemplateSettings"
+        }
 
-        val entities = apiClasses.map { entity(it) }
-        val actions = actions()
-        val connections = connections(apiClasses, entities)
+        val entities = apiClasses.map { entity(it) }.map { e -> e.templated?.let { l -> e.copy(templated = l.copy(templates = templates.filter { e.fqn in it.generates }.map { it.name }.sorted())) } ?: e } +
+            templates.flatMap { syntheticEntities(it) }
+        checkMetas(entities)
+        val actions = actions() + templateActions(templates, entities)
+        val connections = connections(apiClasses, entities) + templateConnections(templates, entities)
         val references = references(entities, allEntities)
         val referenced = references.map { it.target }.toSet()
         return ModuleModel(
@@ -55,8 +70,106 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
             filterOperations = filterOperations(),
             queries = namedRoots("ApiQuery"),
             subscriptions = namedRoots("ApiSubscription"),
+            templates = templates.map { it.model },
         )
     }
+
+    // ---- templates
+
+    private class TemplateDecl(val model: TemplateModel, val params: KSClassDeclaration, val settings: KSClassDeclaration) {
+        val name get() = model.name
+        val generates get() = model.generates
+        val pkg get() = model.fqn.substringBeforeLast('.', "")
+        private val prefix get() = if (pkg.isEmpty()) "" else "$pkg."
+        val instanceFqn get() = prefix + name + "TemplateInstance"
+        val settingsEntityFqn get() = prefix + name + "TemplateSettings"
+    }
+
+    private fun templateDecls(): List<TemplateDecl> {
+        val decls = resolver.getSymbolsWithAnnotation(P + "Template").filterIsInstance<KSClassDeclaration>()
+            .sortedBy { it.qualifiedName!!.asString() }.map { c ->
+                val fqn = c.qualifiedName!!.asString()
+                val annotation = c.annotation("Template")!!
+                val definition = c.getAllSuperTypes().firstOrNull { it.declaration.qualifiedName?.asString() == TEMPLATE_DEFINITION }
+                    ?: fail(fqn, "a @Template class must implement TemplateDefinition<Params, Settings>")
+                fun argument(i: Int) = definition.arguments.getOrNull(i)?.type?.resolve()?.declaration as? KSClassDeclaration ?: fail(fqn, "TemplateDefinition needs its parameters and settings classes")
+                val params = argument(0)
+                val settings = argument(1)
+                for (data in listOf(params, settings)) if (Modifier.DATA !in data.modifiers) fail(fqn, "${data.qualifiedName!!.asString()} must be a data class: parameters and settings are stored as JSON")
+                val name = annotation.string("name").ifEmpty { fail(fqn, "@Template needs a name") }
+                val generates = (annotation.arg("generates") as? List<*>).orEmpty().mapNotNull { (it as? KSType)?.declaration as? KSClassDeclaration }
+                if (generates.isEmpty()) fail(fqn, "@Template($name) generates nothing")
+                for (g in generates) if (!g.hasAnnotation(P + "Templated")) fail(fqn, "template $name generates ${g.qualifiedName!!.asString()}, which is not marked @Templated")
+                for (g in generates) if (!g.hasAnnotation(P + "Api")) fail(fqn, "template $name generates ${g.qualifiedName!!.asString()}, which is not an @Api entity")
+                val revision = (annotation.arg("revision") as? Int) ?: 1
+                TemplateDecl(TemplateModel(name, revision, fqn, params.qualifiedName!!.asString(), settings.qualifiedName!!.asString(), generates.map { it.qualifiedName!!.asString() }), params, settings)
+            }.toList()
+        decls.groupBy { it.name }.filterValues { it.size > 1 }.forEach { (n, v) -> fail(n, "the template name is used by ${v.joinToString { it.model.fqn }}") }
+        return decls
+    }
+
+    private fun syntheticEntities(t: TemplateDecl): List<EntityModel> {
+        val paramsJson = jsonModel(t.params, null, t.name + "TemplateParams")
+        val settingsJson = jsonModel(t.settings, null, t.name + "TemplateSettingsData")
+        enums.getOrPut(TEMPLATE_STATUS) { EnumModel(TEMPLATE_STATUS, "TemplateStatus", listOf("NEVER_APPLIED", "UP_TO_DATE", "STALE")) }
+        enums.getOrPut(TEMPLATE_DELETE_MODE) { EnumModel(TEMPLATE_DELETE_MODE, "TemplateDeleteMode", listOf("UNLINK", "DELETE_GENERATED")) }
+        fun scalar(kind: Kind, name: String, fqn: String, nullable: Boolean = false, list: Boolean = false) = TypeRef(kind, name, fqn, list, nullable)
+        // What BaseEntity brings: the API type of every entity has these.
+        val common = listOf(
+            FieldModel("createdAt", scalar(Kind.INSTANT, "Instant", "java.time.Instant")),
+            FieldModel("id", scalar(Kind.ID, "ID", "java.util.UUID")),
+            FieldModel("template", scalar(Kind.STRING, "String", "kotlin.String")),
+            FieldModel("updatedAt", scalar(Kind.INSTANT, "Instant", "java.time.Instant")),
+            FieldModel("version", scalar(Kind.INT, "Int", "kotlin.Int")),
+        )
+        val instance = EntityModel(
+            fqn = t.instanceFqn, name = t.name + "TemplateInstance", plural = t.name.replaceFirstChar { it.lowercase() } + "TemplateInstances",
+            table = "template_instance", mutations = listOf("CREATE", "UPDATE"), bulk = false, searchable = emptyList(),
+            fields = listOf(
+                FieldModel("appliedAt", scalar(Kind.INSTANT, "Instant", "java.time.Instant", nullable = true)),
+                FieldModel("appliedRevision", scalar(Kind.INT, "Int", "kotlin.Int", nullable = true)),
+                FieldModel("excludedKeys", scalar(Kind.STRING, "String", "kotlin.String", list = true)),
+                FieldModel("params", scalar(Kind.OBJECT, paramsJson.name, paramsJson.fqn), input = true, required = true),
+                FieldModel("status", scalar(Kind.ENUM, "TemplateStatus", TEMPLATE_STATUS)),
+            ).let { (common + it).sortedBy { f -> f.name } },
+            constraints = emptyList(), rules = t.instanceFqn + "Rules", hooks = t.instanceFqn + "Hooks", referenced = false, audited = true,
+            template = TemplateEntityModel("INSTANCE", t.name),
+        )
+        val settings = EntityModel(
+            fqn = t.settingsEntityFqn, name = t.name + "TemplateSettings", plural = t.name.replaceFirstChar { it.lowercase() } + "TemplateSettingsList",
+            table = "template_settings", mutations = listOf("UPDATE"), bulk = false, searchable = emptyList(),
+            fields = (common + FieldModel("settings", scalar(Kind.OBJECT, settingsJson.name, settingsJson.fqn), input = true, required = true)).sortedBy { it.name },
+            constraints = listOf(ConstraintModel("template_settings_template_uq", "DB", emptyList())), rules = t.settingsEntityFqn + "Rules", hooks = t.settingsEntityFqn + "Hooks", referenced = false, audited = true,
+            template = TemplateEntityModel("SETTINGS", t.name),
+        )
+        return listOf(instance, settings)
+    }
+
+    /** `delete<Template>TemplateInstance(id, expectedVersion, mode)` and the actions of every templated entity. */
+    private fun templateActions(templates: List<TemplateDecl>, entities: List<EntityModel>): List<ActionModel> {
+        val out = ArrayList<ActionModel>()
+        fun string(nullable: Boolean, list: Boolean = false) = TypeRef(Kind.STRING, "String", "kotlin.String", list, nullable)
+        for (t in templates) {
+            val owner = t.instanceFqn + "Actions"
+            out += ActionModel(owner.substringAfterLast('.'), owner, "delete", "delete", t.name + "TemplateInstance", listOf(ActionParam("mode", TypeRef(Kind.ENUM, "TemplateDeleteMode", TEMPLATE_DELETE_MODE, false, false))), null)
+        }
+        for (e in entities.filter { it.templated != null }) {
+            val owner = e.fqn + "Templated"
+            val short = owner.substringAfterLast('.')
+            out += ActionModel(short, owner, "revertToTemplate", "revertToTemplate", e.name, listOf(ActionParam("fields", string(nullable = true, list = true))), null, "revert${e.name}ToTemplate")
+            out += ActionModel(short, owner, "unlinkFromTemplate", "unlinkFromTemplate", e.name, emptyList(), null, "unlink${e.name}FromTemplate")
+            out += ActionModel(short, owner, "pushOverrideToTemplate", "pushOverrideToTemplate", e.name, listOf(ActionParam("field", string(nullable = false))), null, "push${e.name}OverrideToTemplate")
+        }
+        return out
+    }
+
+    /** `generated<Type>s` on every instance: the entities the template made, paged by the runtime. */
+    private fun templateConnections(templates: List<TemplateDecl>, entities: List<EntityModel>): List<ConnectionModel> =
+        templates.flatMap { t ->
+            t.generates.mapNotNull { g -> entities.firstOrNull { it.fqn == g } }.map { e ->
+                ConnectionModel(t.name + "TemplateInstance", "generated" + e.plural.replaceFirstChar { it.uppercase() }, e.name, null, "generated", null)
+            }
+        }
 
     /** The `@ApiQuery` / `@ApiSubscription` declarations on classes and functions, also when Kotlin wrapped repeated ones in their container. */
     private fun namedRoots(short: String): List<NamedRootModel> {
@@ -90,29 +203,67 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
 
     private fun entity(c: KSClassDeclaration): EntityModel {
         val fqn = c.qualifiedName!!.asString()
-        if (!c.hasAnnotation(ENTITY)) fail(fqn, "@Api needs a JPA @Entity")
+        if (!c.hasAnnotation(ENTITY)) fail(fqn, "@Api and @Meta need a JPA @Entity")
         if (c.getAllSuperTypes().none { it.declaration.qualifiedName?.asString() == BASE_ENTITY }) {
             fail(fqn, "an @Api entity must extend ru.spliterash.core.data.entity.BaseEntity (id, version and times are part of the Entity interface)")
         }
-        val api = c.annotation("Api")!!
-        val mutations = api.enumNames("mutations")
-        val bulk = api.boolean("bulk")
+        val api = c.annotation("Api")
+        val metaAnnotation = c.annotation("Meta")
+        if (api != null && metaAnnotation != null) fail(fqn, "@Api and @Meta cannot be combined: a meta is exposed through its holder")
+        val mutations = api?.enumNames("mutations").orEmpty()
+        val bulk = api?.boolean("bulk") ?: false
         if (bulk && "UPDATE" !in mutations) fail(fqn, "@Api(bulk = true) needs ApiMutation.UPDATE")
         checkInputs(fqn, c)
-        val fields = c.persistentProperties().map { fieldOf(fqn, it) }
+        val templatedAnnotation = c.hasAnnotation(P + "Templated")
+        if (templatedAnnotation && api == null) fail(fqn, "@Templated belongs on an @Api entity")
+        val linkProperty = if (!templatedAnnotation) null else c.persistentProperties().filter { it.type.resolve().declaration.qualifiedName?.asString() == TEMPLATE_LINK }.singleOrNull()
+            ?: fail(fqn, "a @Templated entity needs one property of type TemplateLink: @Embedded var templateLink = TemplateLink()")
+        val stateHolder = c.getAllSuperTypes().any { it.declaration.qualifiedName?.asString() == STATE_HOLDER }
+        // The state, its entry time and its deadline are changed only by the machine, so they are never part of an input.
+        // The holder of a meta is the owner of its field, not a field of the meta type.
+        val fields = c.persistentProperties().filter { (metaAnnotation == null || it.simpleName.asString() != "holder") && it != linkProperty }.map { fieldOf(fqn, it) }.map { if (stateHolder && it.name in STATE_FIELDS) it.copy(input = false) else it }
         fields.forEach { f -> if (f.input && f.type.kind == Kind.ENTITY && f.type.list) fail("$fqn.${f.name}", "a list of entities cannot be an @Input") }
         val name = apiName(c)
         val searchable = c.annotation("Searchable")?.stringList("fields").orEmpty()
         searchable.forEach { s -> if (fields.none { it.name == s && it.type.kind == Kind.STRING && !it.type.list }) fail(fqn, "@Searchable field '$s' is not a String property of the entity") }
+        val meta = metaAnnotation?.let { metaModel(fqn, name, c, it) }
         return EntityModel(
-            fqn = fqn, name = name, plural = c.annotation("Api")!!.string("plural").ifEmpty { plural(name) },
+            fqn = fqn, name = name, plural = api?.string("plural").orEmpty().ifEmpty { plural(name) },
             table = tableName(c), mutations = mutations, bulk = bulk, searchable = searchable,
-            fields = fields, constraints = constraints(c, fields),
+            fields = fields, constraints = (constraints(c, fields) + metaConstraints(c, metaAnnotation != null) + linkConstraints(c, linkProperty != null)).sortedBy { it.name },
             rules = implementor("ru.spliterash.core.validation.Rules", fqn)?.qualifiedName?.asString(),
             hooks = implementor(P + "CrudHooks", fqn)?.qualifiedName?.asString(),
             referenced = false,
             audited = c.hasAnnotation("org.hibernate.envers.Audited"),
+            meta = meta,
+            templated = linkProperty?.let { TemplatedModel(it.simpleName.asString(), emptyList()) },
         )
+    }
+
+    private fun metaModel(fqn: String, name: String, c: KSClassDeclaration, annotation: KSAnnotation): MetaModel {
+        val holderFqn = annotation.klass("holder") ?: fail(fqn, "@Meta needs a holder")
+        val holder = entityNames[holderFqn] ?: fail(fqn, "the holder $holderFqn of a meta must be an @Api entity")
+        val holderClass = resolver.getClassDeclarationByName(resolver.getKSNameFromString(holderFqn))!!
+        val mutations = annotation.boolean("mutations")
+        if (mutations && "UPDATE" !in holderClass.annotation("Api")!!.enumNames("mutations")) {
+            fail(fqn, "@Meta(mutations = true) changes the holder's meta with the right to update the holder: $holder needs ApiMutation.UPDATE")
+        }
+        if (holderClass.hasAnnotation("org.hibernate.envers.Audited") && !c.hasAnnotation("org.hibernate.envers.Audited")) {
+            fail(fqn, "the holder $holder is audited, so its meta must be @Audited: the revision of a meta belongs to the change group of the holder")
+        }
+        val property = c.getAllSuperTypesDeclarations().flatMap { it.getDeclaredProperties() }.firstOrNull { it.simpleName.asString() == "holder" && it.hasBackingField }
+            ?: fail(fqn, "a meta must declare the holder property: @ManyToOne(fetch = LAZY, optional = false) @JoinColumn(unique = true, foreignKey = …) override lateinit var holder: $holder")
+        if (property.annotation("JoinColumn", "jakarta.persistence.")?.boolean("unique") != true) fail(fqn, "the holder column of a meta must be @JoinColumn(unique = true): the database guarantees one meta of a type per holder")
+        val base = if (name.length > holder.length && name.startsWith(holder)) name.removePrefix(holder) else name
+        return MetaModel(holder, holderFqn, (if (base.endsWith("Meta")) base else base + "Meta").replaceFirstChar { it.lowercase() }, mutations, annotation.boolean("restricted"))
+    }
+
+    private fun checkMetas(entities: List<EntityModel>) {
+        val metas = entities.filter { it.meta != null }
+        for ((key, group) in metas.groupBy { it.meta!!.holder to it.meta!!.field }) {
+            if (group.size > 1) fail(key.first, "the metas ${group.joinToString { it.fqn }} give the same field '${key.second}'")
+            entities.firstOrNull { it.name == key.first }?.fields?.firstOrNull { it.name == key.second }?.let { fail(group.single().fqn, "the field '${key.second}' of the meta is a property of ${key.first}") }
+        }
     }
 
     /** @Input is checked before the persistent properties are picked: a hidden or computed property would otherwise drop out silently. */
@@ -206,10 +357,10 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
         EnumModel(c.qualifiedName!!.asString(), c.annotation("ApiName")?.string("value") ?: c.simpleName.asString(), values)
     }
 
-    private fun jsonModel(c: KSClassDeclaration, parent: String? = null): JsonModel {
+    private fun jsonModel(c: KSClassDeclaration, parent: String? = null, rename: String? = null): JsonModel {
         val fqn = c.qualifiedName!!.asString()
         json[fqn]?.let { return it }
-        val name = c.annotation("ApiName")?.string("value") ?: c.simpleName.asString()
+        val name = rename ?: c.annotation("ApiName")?.string("value") ?: c.simpleName.asString()
         if (Modifier.SEALED in c.modifiers) {
             val subs = c.getSealedSubclasses().filter { Modifier.ABSTRACT !in it.modifiers && Modifier.SEALED !in it.modifiers }.toList()
             // Placeholder first: a subtype may refer back to the root.
@@ -269,6 +420,20 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
         }
         fields.filter { it.fkName != null }.forEach { result += ConstraintModel(it.fkName!!, "FK", listOf(it.name)) }
         return result.sortedBy { it.name }
+    }
+
+    /** The foreign key and the unique column of the holder of a meta: the database has them, the catalog lists them. */
+    private fun metaConstraints(c: KSClassDeclaration, meta: Boolean): List<ConstraintModel> {
+        if (!meta) return emptyList()
+        val holder = c.getAllSuperTypesDeclarations().flatMap { it.getDeclaredProperties() }.first { it.simpleName.asString() == "holder" && it.hasBackingField }
+        return listOfNotNull(fieldOf(c.qualifiedName!!.asString(), holder).fkName?.let { ConstraintModel(it, "DB", emptyList()) }, ConstraintModel(tableName(c) + "_holder_id_key", "DB", emptyList()))
+    }
+
+    /** What the template link adds to the table of a templated entity: the key of the instance, the all-or-nothing check and the unique key (the static SQL). */
+    private fun linkConstraints(c: KSClassDeclaration, templated: Boolean): List<ConstraintModel> {
+        if (!templated) return emptyList()
+        val table = tableName(c)
+        return listOf("fk_template_link_instance", table + "_template_link_chk", table + "_template_key_uq").map { ConstraintModel(it, "DB", emptyList()) }
     }
 
     // ---- references, connections
@@ -338,7 +503,27 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
                 result += ConnectionModel(parentName, fn.annotation("Connection")!!.string("name"), child, null, fn.simpleName.asString(), c.qualifiedName!!.asString())
             }
         }
+        for (m in stateMachines()) if (m.logged && m.entityName != null) {
+            result += ConnectionModel(m.entityName, "transitions", "StateTransition", null, "transitions", null)
+        }
         return result.sortedWith(compareBy({ it.parent }, { it.name }))
+    }
+
+    /** A class that extends `StateMachine`: its entity (when that is an @Api entity), whether it keeps a journal, and the name of the state property. */
+    class MachineDeclaration(val fqn: String, val name: String, val entityFqn: String, val entityName: String?, val logged: Boolean)
+
+    fun stateMachines(): List<MachineDeclaration> {
+        val result = ArrayList<MachineDeclaration>()
+        resolver.getAllFiles().flatMap { it.declarations }.filterIsInstance<KSClassDeclaration>().flatMap { flatten(it) }.forEach { c ->
+            if (c.classKind != ClassKind.CLASS || Modifier.ABSTRACT in c.modifiers) return@forEach
+            val machine = c.getAllSuperTypes().firstOrNull { it.declaration.qualifiedName?.asString() == STATE_MACHINE } ?: return@forEach
+            val entity = machine.arguments.firstOrNull()?.type?.resolve()?.declaration?.qualifiedName?.asString() ?: return@forEach
+            result += MachineDeclaration(
+                c.qualifiedName!!.asString(), c.simpleName.asString(), entity, entityNames[entity],
+                c.annotation("StateMachineOptions")?.boolean("log") == true,
+            )
+        }
+        return result.sortedBy { it.fqn }
     }
 
     // ---- actions, errors, dispatchers

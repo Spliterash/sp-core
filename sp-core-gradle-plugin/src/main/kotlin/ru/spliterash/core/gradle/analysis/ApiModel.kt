@@ -17,6 +17,15 @@ internal class FieldM(
     val restricted: Boolean,
 )
 
+/** A meta property of the holder entity: [field] is the field the holder gets. */
+internal class MetaM(val holder: String, val field: String, val mutations: Boolean, val restricted: Boolean)
+
+/** The entity is generated for a template: [kind] is INSTANCE or SETTINGS. */
+internal class TemplateEM(val kind: String, val name: String)
+
+/** An entity that templates generate. */
+internal class TemplatedM(val link: String, val templates: List<String>)
+
 internal class EntityM(
     val name: String,
     val className: String,
@@ -29,6 +38,9 @@ internal class EntityM(
     val fields: List<FieldM>,
     val constraints: List<ConstraintM>,
     val audited: Boolean = false,
+    val meta: MetaM? = null,
+    val template: TemplateEM? = null,
+    val templated: TemplatedM? = null,
 )
 
 /** One permission of the catalog the KSP step derived; [conditional] tells whether a role may attach a condition. */
@@ -41,7 +53,7 @@ internal class ConstraintM(val name: String, val kind: String, val fields: List<
 internal class EnumM(val name: String, val className: String, val values: List<String>)
 internal class JsonM(val name: String, val className: String, val poly: Boolean, val parent: String?, val fields: List<FieldM>, val subtypes: List<Pair<String, String>>)
 internal class ErrorM(val type: String, val className: String, val category: String, val fields: List<FieldM>)
-internal class ActionM(val name: String, val owner: String, val function: String, val entity: String?, val params: List<Pair<String, TypeR>>, val result: TypeR?)
+internal class ActionM(val name: String, val owner: String, val function: String, val entity: String?, val params: List<Pair<String, TypeR>>, val result: TypeR?, val field: String? = null)
 internal class ConnM(val parent: String, val name: String, val child: String, val field: String?, val function: String?)
 internal class RefM(val owner: String, val field: String, val target: String, val kind: String, val jsonPath: String?, val acyclic: Boolean, val fk: String?)
 /** What the SchemaDirectiveContributors of the KSP step wrote into the index: SDL definitions and where to apply directives. */
@@ -112,6 +124,9 @@ internal class ApiModel(
                         e.s("name"), e.s("class"), e.s("plural"), e.s("table"), e.l("mutations"), e.b("bulk"), e.l("searchable"), e.b("referenced"), fields(e),
                         (e["constraints"] as List<Map<String, Any?>>).map { ConstraintM(it.s("name"), it.s("kind"), it.l("fields")) },
                         (e["audited"] as? Boolean) ?: false,
+                        (e["meta"] as? Map<String, Any?>)?.let { MetaM(it.s("holder"), it.s("field"), it.b("mutations"), it.b("restricted")) },
+                        (e["template"] as? Map<String, Any?>)?.let { TemplateEM(it.s("kind"), it.s("name")) },
+                        (e["templated"] as? Map<String, Any?>)?.let { TemplatedM(it.s("link"), it.l("templates")) },
                     )
                 },
                 maps("enums").map { EnumM(it.s("name"), it.s("class"), it.l("values")) },
@@ -127,6 +142,7 @@ internal class ApiModel(
                         a.s("name"), a.s("owner"), a.s("function"), a.so("entity"),
                         (a["params"] as List<Map<String, Any?>>).map { it.s("name") to type(it["type"] as Map<String, Any?>) },
                         (a["result"] as Map<String, Any?>?)?.let(::type),
+                        a.so("field"),
                     )
                 },
                 maps("connections").map { ConnM(it.s("parent"), it.s("name"), it.s("child"), it.so("field"), it.so("function")) },

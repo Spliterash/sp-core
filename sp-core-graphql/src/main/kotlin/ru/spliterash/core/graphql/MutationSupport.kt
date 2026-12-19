@@ -95,8 +95,22 @@ class MutationSupport(
 
     /** Deletes the record; a foreign key that still points to it fails the flush and is translated after the rollback. */
     fun remove(entity: Any) {
+        removeMetas(entity)
         entityManager.remove(entity)
         entityManager.flush()
+    }
+
+    /** The metas of a holder go with it, through the ORM so that the audit records their deletion in the same revision. */
+    private fun removeMetas(holder: Any) {
+        val name = registry().descriptorOf(holder)?.name ?: return
+        for (meta in registry().manifest.entities.filter { it.meta?.holder == name }) {
+            @Suppress("UNCHECKED_CAST") val type = registry().entity(meta.name).entityClass as Class<Any>
+            val cb = entityManager.criteriaBuilder
+            val query = cb.createQuery(type)
+            val root = query.from(type)
+            query.select(root).where(cb.equal(root.get<Any>("holder"), holder))
+            entityManager.createQuery(query).resultList.forEach(entityManager::remove)
+        }
     }
 
     /**

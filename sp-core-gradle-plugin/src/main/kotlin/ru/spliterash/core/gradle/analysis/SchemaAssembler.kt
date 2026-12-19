@@ -32,8 +32,8 @@ import graphql.schema.idl.errors.SchemaProblem
 internal object SchemaAssembler {
     private val ERROR_INTERFACES = listOf("ApiError", "CommonError", "DomainError")
 
-    // Provided by the runtime of sp-core-graphql, with a result union declared in the generated fragment.
-    private val RUNTIME_MUTATIONS = setOf("scheduleOperation", "cancelScheduledOperation")
+    // Provided by the runtime (sp-core-graphql, sp-core-persisted-queries), with a result union declared in a fragment.
+    private val RUNTIME_MUTATIONS = setOf("scheduleOperation", "cancelScheduledOperation", "uploadPersistedQueries", "reloadPersistedQueries", "applyTemplate", "bulkApplyTemplates", "restoreTemplateKeys")
 
     // Everything is sorted by name except the members of a union: the result type must stay first.
     private val comparators = object : GraphqlTypeComparatorRegistry {

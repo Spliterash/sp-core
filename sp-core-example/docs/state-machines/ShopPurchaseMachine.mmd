@@ -1,0 +1,10 @@
+stateDiagram-v2
+  [*] --> NEW
+  NEW --> PAID : Pay
+  PAID --> PAID : Pay (ignore)
+  DELIVERED --> DELIVERED : Pay (ignore)
+  PAID --> DELIVERED : Deliver
+  NEW --> NEW : Touch (ignore, restarts timer)
+  NEW --> CANCELLED : Timeout (30m)
+  DELIVERED --> [*]
+  CANCELLED --> [*]

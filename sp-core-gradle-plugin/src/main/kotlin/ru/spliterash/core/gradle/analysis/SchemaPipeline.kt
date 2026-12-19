@@ -12,7 +12,7 @@ internal class RolesInput(val directory: java.io.File?, val project: String?) {
 
 /** The whole step 2: index check, call graph analysis, error naming, schema assembly and manifest. */
 internal object SchemaPipeline {
-    fun run(scope: Scope, version: String, roles: RolesInput = RolesInput.NONE): PipelineOutput {
+    fun run(scope: Scope, version: String, roles: RolesInput = RolesInput.NONE, stateMachines: String? = null): PipelineOutput {
         val indexProblems = IndexCheck.check(scope, version)
         if (indexProblems.isNotEmpty()) throw SpCoreAnalysisException(indexProblems.joinToString("\n"))
 
@@ -25,8 +25,10 @@ internal object SchemaPipeline {
         val analysis = CallGraphAnalyzer(scope.index).analyze(EntryPoints.find(scope.index, model))
         val errors = ErrorRegistry.build(analysis.operations, scope.index, model)
         val generated = ApiSchemaBuilder.build(model).takeIf { it.isNotEmpty() }?.let { listOf(Fragment("sp-core", "generated/api.graphqls", it)) }.orEmpty()
-        val contributed = model.directives.definitions.takeIf { it.isNotEmpty() }?.let { listOf(Fragment("sp-core", "generated/directives.graphqls", it.joinToString("\n"))) }.orEmpty()
-        val schema = SchemaAssembler.assemble(scope.fragments + generated + contributed, analysis.operations, errors, MappingReader.read(scope.index, model), model.directives.applications)
+        val machines = StateMachineDirectives.read(stateMachines)
+        val directives = model.directives.definitions + machines.definitions
+        val contributed = directives.takeIf { it.isNotEmpty() }?.let { listOf(Fragment("sp-core", "generated/directives.graphqls", it.joinToString("\n"))) }.orEmpty()
+        val schema = SchemaAssembler.assemble(scope.fragments + generated + contributed, analysis.operations, errors, MappingReader.read(scope.index, model), model.directives.applications + machines.applications)
         val policy = if (model.isEmpty) null else policy(scope, schema, model, roles)
         return PipelineOutput(schema, ManifestWriter.write(version, analysis.operations, errors, model, policy), analysis.warnings, ErrorReport.render(analysis, errors), searchIndexes(model))
     }

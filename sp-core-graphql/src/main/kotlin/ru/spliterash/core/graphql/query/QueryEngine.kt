@@ -156,6 +156,7 @@ class QueryEngine(
                 "or" -> parts += cb.or(*(value as List<Map<String, Any?>>).mapNotNull { predicate(d, it, joins, path) }.toTypedArray())
                 "not" -> predicate(d, value as Map<String, Any?>, joins, path)?.let { parts += cb.not(it) }
                 else -> {
+                    metaFilter(d, key, value, joins, path)?.let { parts += it; continue }
                     val field = d.fields.firstOrNull { it.name == key } ?: throw BadRequestException("Unknown filter field $key")
                     if (field.kind == ApiKind.ENTITY) predicate(registry().entity(field.typeName), value as Map<String, Any?>, joins, path + key)?.let { parts += it }
                     else {
@@ -166,6 +167,18 @@ class QueryEngine(
             }
         }
         return if (parts.isEmpty()) null else cb.and(*parts.toTypedArray())
+    }
+
+    /** `has<Name>Meta`: whether the holder has the meta, as one `IN` condition of the list query. */
+    private fun metaFilter(d: ApiDescriptor<*>, key: String, value: Any?, joins: Joins, path: List<String>): Predicate? {
+        val meta = registry().manifest.entities.firstOrNull { it.meta?.holder == d.name && "has" + it.meta.field.replaceFirstChar { c -> c.uppercase() } == key } ?: return null
+        val cb = builder
+        val type = registry().entity(meta.name).entityClass
+        val holders = cb.createQuery(UUID::class.java).subquery(UUID::class.java)
+        val root = holders.from(type)
+        holders.select(root.get<Any>("holder").get<UUID>(BaseEntity::id.name))
+        val has = joins.at(path).get<UUID>(BaseEntity::id.name).`in`(holders)
+        return if (value == true) has else cb.not(has)
     }
 
     private fun operationsOf(path: Expression<Any>, ops: Map<String, Any?>): List<Predicate> {

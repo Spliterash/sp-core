@@ -30,7 +30,8 @@ internal object ManifestWriter {
         }
         list("entities", model.entities.sortedBy { it.name }) { e ->
             "{\"name\":" + quote(e.name) + ",\"className\":" + quote(e.className) + ",\"plural\":" + quote(e.plural) + ",\"table\":" + quote(e.table) +
-                ",\"mutations\":" + strings(e.mutations.sorted()) + ",\"bulk\":" + e.bulk + ",\"searchable\":" + strings(e.searchable) + ",\"audited\":" + e.audited + "}"
+                ",\"mutations\":" + strings(e.mutations.sorted()) + ",\"bulk\":" + e.bulk + ",\"searchable\":" + strings(e.searchable) + ",\"audited\":" + e.audited +
+                (e.meta?.let { ",\"meta\":{\"holder\":" + quote(it.holder) + ",\"field\":" + quote(it.field) + ",\"mutations\":" + it.mutations + ",\"restricted\":" + it.restricted + "}" } ?: "") + "}"
         }
         val constraints = model.entities.sortedBy { it.name }.flatMap { e -> e.constraints.sortedBy { it.name }.map { e to it } }
         list("constraints", constraints) { (e, c) ->

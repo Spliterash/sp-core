@@ -47,6 +47,8 @@ spring-boot-starter-opentelemetry = { module = "org.springframework.boot:spring-
 spring-boot-starter-test = { module = "org.springframework.boot:spring-boot-starter-test" }
 spring-boot-testcontainers = { module = "org.springframework.boot:spring-boot-testcontainers" }
 micrometer-registry-prometheus = { module = "io.micrometer:micrometer-registry-prometheus" }
+hibernate-micrometer = { module = "org.hibernate.orm:hibernate-micrometer" }
+spring-boot-docker-compose = { module = "org.springframework.boot:spring-boot-docker-compose" }
 hibernate-envers = { module = "org.hibernate.orm:hibernate-envers" }
 spring-boot-starter-flyway = { module = "org.springframework.boot:spring-boot-starter-flyway" }
 spring-boot-starter-data-redis = { module = "org.springframework.boot:spring-boot-starter-data-redis" }

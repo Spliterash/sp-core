@@ -27,8 +27,8 @@ internal class PolicyResult(val policy: Map<String, Any?>?, val errors: List<Str
  * into the structure the runtime reads. Every problem of every file is collected, each with `file:line:column`.
  */
 internal object RolePolicyBuilder {
-    /** The mutations of scheduled operations are declared by the runtime, not by the code. */
-    val BUILTIN_GLOBALS = listOf("scheduleOperation", "cancelScheduledOperation")
+    /** Global permissions the runtime modules declare themselves (scheduled operations, persisted queries), not the code of the application. */
+    val BUILTIN_GLOBALS = listOf("scheduleOperation", "cancelScheduledOperation", "customQuery", "uploadPersistedQueries", "reloadPersistedQueries")
 
     private val OPERATIONS = listOf("read", "create", "update", "delete", "history")
     private val ENUMERATIONS = listOf("relations", "queries", "subscriptions")
@@ -158,6 +158,11 @@ internal object RolePolicyBuilder {
             for ((key, value) in entries(node, null, "").values) {
                 val field = (key as ScalarNode).value
                 if (field == "*") { error(key, "the wildcard '*' is not supported: list every closed field of '${type}' explicitly"); continue }
+                if (model.entities.any { it.meta?.holder == type && it.meta.field == field && it.meta.restricted }) {
+                    val block = mapping(value, "'${field}'") ?: continue
+                    for ((k2, v2) in entries(block, listOf("read"), "a key of the closed meta '${field}' (read)").values) grant("${type}.fields.${field}.read", type, k2 as ScalarNode, v2, out)
+                    continue
+                }
                 val f = entity.fields.firstOrNull { it.name == field }
                 when {
                     f == null -> { error(key, "'${type}' has no field '${field}'"); continue }

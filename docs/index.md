@@ -14,6 +14,12 @@
 | [API: loading plan](api/loading.md) | statement counts, limits, introspection | ready |
 | [API: admin operations](api/admin-operations.md) | global search, bulk update, scheduled operations | ready |
 | [Permissions](security/permissions.md) | catalog, roles, conditions, closed fields, Keycloak, `app.insecure` | ready |
+| [Testing](testing.md) | `@SpCoreTest`, clock, scheduled tasks, GraphQL client, SQL counter | ready |
+| [Persisted queries](persisted-queries.md) | hash instead of text, strict mode, folder and database stores | ready |
+| [State machines](state-machines.md) | transition table, timers, journal, startup checks, metrics | ready |
+| [Meta](meta.md) | typed optional extensions of an entity: schema, mutations, closed meta, deletion | ready |
+| [Templates](templates.md) | entities made from parameters: instances, settings, overrides, plan and apply | ready |
+| [Observability](observability.md) | service port, metrics, traces, ECS logs and their defaults | ready |
 | [Publishing](publishing.md) | Maven Central, Plugin Portal, secrets check | ready |
 
 ## Planned sections

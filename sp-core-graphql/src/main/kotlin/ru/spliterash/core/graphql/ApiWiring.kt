@@ -31,6 +31,7 @@ import ru.spliterash.core.graphql.api.ApiKind
 import ru.spliterash.core.graphql.api.BulkItemRef
 import ru.spliterash.core.graphql.api.BulkResult
 import ru.spliterash.core.graphql.api.DeletedResult
+import ru.spliterash.core.graphql.api.CustomConnection
 import ru.spliterash.core.graphql.api.ProxyIds
 import ru.spliterash.core.graphql.api.ScalarValue
 import ru.spliterash.core.graphql.query.LoadPlan
@@ -120,6 +121,7 @@ class ApiWiring(
     private val catalog: PermissionCatalog,
     private val history: ru.spliterash.core.data.audit.HistoryReader?,
     private val scheduled: () -> ru.spliterash.core.graphql.scheduled.ScheduledOperations?,
+    private val runtimeMutations: () -> List<RuntimeMutation> = { emptyList() },
 ) : RuntimeWiringConfigurer {
     private val log = LoggerFactory.getLogger(ApiWiring::class.java)
     private val manifest get() = registry.manifest
@@ -147,7 +149,7 @@ class ApiWiring(
                 t.dataFetcher("search", DataFetcher { env -> search.search(env.getArgument<String>("query")!!, env.getArgument<List<String>>("types"), env.getArgument<Int>("first") ?: properties.defaultPageSize) })
             }
             t.dataFetcher("whereUsed", DataFetcher { env -> whereUsed(env.getArgument<String>("type")!!, UUID.fromString(env.getArgument<String>("id"))) })
-            for (d in registry.entities.values) {
+            for (d in registry.entities.values.filter { manifest.entity(it.name)?.meta == null }) {
                 t.dataFetcher(d.name.replaceFirstChar { it.lowercase() }, DataFetcher { env -> engine.byId(d as ApiDescriptor<Any>, UUID.fromString(env.getArgument<String>("id"))) })
                 t.dataFetcher(plural(d), connectionFetcher(d, null, { policy.requireGrant(Perms.list(d.name)) }))
             }
@@ -183,6 +185,7 @@ class ApiWiring(
                 val handler = handler(op.field!!) ?: continue
                 t.dataFetcher(op.field, mutation(op.field, null, handler))
             }
+            for (m in runtimeMutations()) t.dataFetcher(m.field, mutation(m.field, m.errors) { env -> m.invoke(env) })
             if (scheduled() != null) {
                 t.dataFetcher("scheduleOperation", mutation("scheduleOperation", listOf("ValidationFailed")) { env ->
                     scheduled()!!.schedule(env.getArgument<java.time.Instant>("runAt")!!, env.getArgument<String>("document")!!, env.getArgument<String>("variables"))
@@ -228,6 +231,7 @@ class ApiWiring(
                 )
             }
             for (c in manifest.connections.filter { it.parent == d.name && !it.custom }) t.dataFetcher(c.name, relationFetcher(d.name, c))
+            for (c in registry.customConnections.filter { it.parent == d.name }) t.dataFetcher(c.name, customConnectionFetcher(c))
             t.dataFetcher("availablePermissions", DataFetcher { env -> availablePermissions(d.name, env.getSource()!!, env.getArgument<List<String>>("filter")) })
             if (manifest.entity(d.name)?.audited == true && history != null) t.dataFetcher("history", historyFetcher(entity))
         }
@@ -263,7 +267,14 @@ class ApiWiring(
     @Suppress("UNCHECKED_CAST")
     private fun historyFetcher(d: ApiDescriptor<Any>) = DataFetcher<Any?> { env ->
         val source = env.getSource<Any>()!!
-        policy.check(Perms.history(d.name), org.hibernate.Hibernate.unproxy(source))
+        val meta = manifest.entity(d.name)?.meta
+        if (meta == null) policy.check(Perms.history(d.name), org.hibernate.Hibernate.unproxy(source))
+        // The history of a meta is read with the right to read the history of its holder.
+        else {
+            val holderId = (org.hibernate.Hibernate.unproxy(source).let { it.javaClass.getMethod("getHolder").invoke(it) } as org.hibernate.proxy.HibernateProxy).hibernateLazyInitializer.identifier as UUID
+            val holder = engine.byId(registry.entity(meta.holder) as ApiDescriptor<Any>, holderId) ?: throw policy.denied(Perms.history(meta.holder))
+            policy.check(Perms.history(meta.holder), holder)
+        }
         val entries = history!!.history(d.entityClass, ProxyIds.idOf(source)!!, env.getArgument<Int>("offset") ?: 0, env.getArgument<Int>("limit") ?: 50)
         val snapshots = env.graphQlContext.getOrDefault<MutableSet<Any>>(HISTORY_SNAPSHOTS, java.util.Collections.newSetFromMap(java.util.IdentityHashMap()))
         entries.forEach { snapshots += it.snapshot as Any }
@@ -363,6 +374,31 @@ class ApiWiring(
             val id = ProxyIds.idOf(env.getSource())!!
             val key = RelationKey(id, env.arguments)
             env.getDataLoader<RelationKey, PageData<Any>>(loader)!!.load(key).thenApply { page -> ConnectionValue({ page }, { 0 }, "$loader#count" to key) }
+        }
+    }
+
+    /** A custom connection loads the children of a batch of parents itself; here it is gated by the relation grant and paged by offset (`first`, `limit`, `offset`, `after`), without `filter` and `orderBy`. */
+    private fun customConnectionFetcher(c: CustomConnection): DataFetcher<Any?> {
+        val loader = "custom.${c.parent}.${c.name}"
+        loaders.forName<Any, List<Any>>(loader).registerMappedBatchLoader { parents, _ ->
+            Mono.fromCallable {
+                val byId = c.load(parents.toList())
+                parents.associateWith { byId[ProxyIds.idOf(it)] ?: emptyList() }
+            }
+        }
+        return DataFetcher { env ->
+            policy.requireGrant(Perms.relation(c.parent, c.name))
+            val args = PageArgs.of(env.arguments)
+            if (args.filter != null || args.orderBy.isNotEmpty() || args.last != null || args.before != null) {
+                throw BadRequestException("${c.name} accepts first, limit, offset and after only")
+            }
+            env.getDataLoader<Any, List<Any>>(loader)!!.load(env.getSource()!!).thenApply { rows ->
+                val start: Int = args.offset ?: args.after?.toIntOrNull()?.plus(1) ?: 0
+                val size: Int = args.first ?: args.limit ?: properties.defaultPageSize
+                val items = rows.drop(start).take(size)
+                val hasNext = start + size < rows.size
+                ConnectionValue({ PageData(items, items.indices.map { (start + it).toString() }, hasNext, start > 0) }, { rows.size.toLong() })
+            }
         }
     }
 

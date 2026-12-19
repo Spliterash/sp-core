@@ -14,7 +14,7 @@ import org.springframework.transaction.support.TransactionTemplate
 import ru.spliterash.core.example.ExampleApplication
 import ru.spliterash.core.example.Wallet
 import ru.spliterash.core.example.WalletStore
-import ru.spliterash.core.test.OutboxDrain
+import ru.spliterash.core.test.ScheduledTasks
 import ru.spliterash.core.test.PostgresTest
 import java.util.UUID
 
@@ -34,6 +34,7 @@ class WalletStoreConfig {
 @TestPropertySource(
     properties = [
         "spring.jpa.hibernate.ddl-auto=create-drop",
+        "spring.jpa.properties.hibernate.hbm2ddl.create_namespaces=true",
         "spring.flyway.enabled=false",
         "spring.sql.init.mode=always", "spring.sql.init.schema-locations=classpath:META-INF/sp-core/static/after/scheduled_tasks.sql",
     ],
@@ -43,7 +44,7 @@ class OutboxExampleTest : PostgresTest() {
     @Autowired lateinit var tx: TransactionTemplate
     @Autowired lateinit var buy: BuyProduct
     @Autowired lateinit var receipt: SendReceiptTask
-    @Autowired lateinit var drain: OutboxDrain
+    @Autowired lateinit var drain: ScheduledTasks
     @Autowired lateinit var jdbc: JdbcTemplate
 
     private fun productWithStock(stock: Int) = Product().also {

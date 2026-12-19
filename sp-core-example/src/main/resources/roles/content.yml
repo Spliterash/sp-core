@@ -1,0 +1,26 @@
+role: content
+grants:
+  Shop:
+    list: true
+    read: true
+  ShopItem:
+    actions:
+      pushOverrideToTemplate: true
+    list: true
+    read: true
+    update: true
+  ShopItemKitTemplateInstance:
+    list: true
+    read: true
+    update: true
+  ShopItemKitTemplateSettings:
+    list: true
+    read: true
+  ShopTier:
+    list: true
+    read: true
+  ShopTierRepeatTemplateInstance:
+    create: true
+    list: true
+    read: true
+    update: true

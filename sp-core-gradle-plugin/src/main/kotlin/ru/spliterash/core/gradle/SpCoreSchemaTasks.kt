@@ -63,6 +63,12 @@ abstract class SpCoreAssembleSchemaTask : DefaultTask() {
     @get:Input
     abstract val spCoreVersion: Property<String>
 
+    /** The machines the export wrote (initial and terminal states): the schema gets `@stateMachine` from them. Absent without machines. */
+    @get:InputFile
+    @get:Optional
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val stateMachines: RegularFileProperty
+
     /** Root of the generated resources; the files go to `META-INF/sp-core/` below it. */
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
@@ -80,7 +86,7 @@ abstract class SpCoreAssembleSchemaTask : DefaultTask() {
         val roots = listOf(moduleName.get() to (projectClasses.files + projectResources.files).toList()) +
             files.mapIndexed { i, f -> names[i] to listOf(f) }
         val output = try {
-            SchemaPipeline.run(ScopeLoader.loadArtifacts(roots), spCoreVersion.get(), RolesInput(rolesDirectory.orNull?.asFile, moduleName.get()))
+            SchemaPipeline.run(ScopeLoader.loadArtifacts(roots), spCoreVersion.get(), RolesInput(rolesDirectory.orNull?.asFile, moduleName.get()), stateMachines.orNull?.asFile?.readText())
         } catch (e: SpCoreAnalysisException) {
             throw GradleException("sp-core: ${e.message}", e)
         }
@@ -130,7 +136,7 @@ abstract class SpCoreVerifySchemaTask : DefaultTask() {
         val committedFile = committed.orNull?.asFile?.takeIf { it.isFile }
         if (committedFile == null || !committedFile.readBytes().contentEquals(assembled.get().asFile.readBytes())) {
             throw GradleException(
-                "schema.graphqls is out of date (or missing) for ${project.path}: the schema derived from the code differs from the committed one. " +
+                "schema.graphqls is out of date (or missing) for $path: the schema derived from the code differs from the committed one. " +
                     "Run './gradlew spCoreUpdateSchema' and commit the result.",
             )
         }

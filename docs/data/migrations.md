@@ -19,10 +19,10 @@ constraints **only** there (see [ADR 0001](../adr/0001-pg-schema-diff.md)).
 
 ```kotlin
 // file: sp-core-example/build.gradle.kts
-spCore { migrations { basePackages.add("ru.spliterash.core.example") } }
+spCore { migrations { basePackages.addAll("ru.spliterash.core.example", "ru.spliterash.core.statemachine", "ru.spliterash.core.templates") } }
 ```
 
-`basePackages` are scanned for `@Entity`; `spCoreVerifyMigrations` is skipped until they are set. Optional: `directory` (default `src/main/resources/db/migration`),
+`basePackages` are scanned for `@Entity` (add the packages of the sp-core modules whose entities the application uses: the journal of the state machines, the templates); `spCoreVerifyMigrations` is skipped until they are set. Optional: `directory` (default `src/main/resources/db/migration`),
 `pgSchemaDiffBinary` (a local CLI instead of the pinned Docker image), `planArguments` (extra `pg-schema-diff plan`
 arguments), `postgresImage` (default `postgres:17-alpine`). Docker is required.
 

@@ -7,9 +7,14 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 
 /** A [Clock] tests move by hand; every sp-core component that reads time takes the application `Clock` bean. */
-class MutableClock(initial: Instant = Instant.parse("2026-01-01T00:00:00Z"), private val zone: ZoneId = ZoneOffset.UTC) : Clock() {
+class MutableClock(private val initial: Instant = Instant.parse("2026-01-01T00:00:00Z"), private val zone: ZoneId = ZoneOffset.UTC) : Clock() {
     @Volatile
     private var now: Instant = initial
+
+    /** Sets the clock back to the instant it was created with. */
+    fun reset() {
+        now = initial
+    }
 
     fun set(instant: Instant) {
         now = instant

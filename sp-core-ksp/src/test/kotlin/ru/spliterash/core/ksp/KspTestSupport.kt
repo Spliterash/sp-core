@@ -29,6 +29,8 @@ fun runKsp(
     val compilation = KotlinCompilation().apply {
         sources = listOf(SourceFile.kotlin("Source.kt", source))
         inheritClassPath = true
+        // Fixtures may inline functions of sp-core modules, which are compiled for Java 21.
+        jvmTarget = "21"
         useKsp2()
         configureKsp {
             symbolProcessorProviders += SpCoreProcessorProvider(contributors)

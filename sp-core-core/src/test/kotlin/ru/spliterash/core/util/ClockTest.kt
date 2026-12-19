@@ -18,7 +18,7 @@ import ru.spliterash.core.data.outbox.Parcel
 import ru.spliterash.core.data.outbox.Ping
 import ru.spliterash.core.data.outbox.RecordingTask
 import ru.spliterash.core.test.MutableClock
-import ru.spliterash.core.test.OutboxDrain
+import ru.spliterash.core.test.ScheduledTasks
 import java.time.Clock
 import java.time.Duration
 import java.time.ZoneOffset
@@ -30,7 +30,7 @@ class ClockTest : OutboxTest() {
     @Autowired lateinit var clock: MutableClock
     @Autowired lateinit var outbox: Outbox
     @Autowired lateinit var task: RecordingTask
-    @Autowired lateinit var drain: OutboxDrain
+    @Autowired lateinit var drain: ScheduledTasks
     @Autowired lateinit var jdbc: JdbcTemplate
 
     private fun parcel() = Parcel().also { it.label = "p" }.also { p -> tx.executeWithoutResult { em.persist(p) } }

@@ -21,14 +21,14 @@ import javax.sql.DataSource
 class SpCoreTestAutoConfiguration {
     @Bean
     @ConditionalOnBean(Scheduler::class)
-    fun spCoreOutboxDrain(
+    fun spCoreScheduledTasks(
         scheduler: Scheduler,
         dataSource: DataSource,
         tasks: List<Task<*>>,
         clock: Clock,
         overrides: ObjectProvider<DbSchedulerOverrides>,
         environment: Environment,
-    ) = OutboxDrain(scheduler, dataSource, tasks, clock, overrides).also { drain ->
+    ) = ScheduledTasks(scheduler, dataSource, tasks, clock, overrides).also { drain ->
         if (environment.getProperty("sp-core.test.outbox-manual", Boolean::class.java, false)) manual = drain
     }
 
@@ -40,7 +40,7 @@ class SpCoreTestAutoConfiguration {
     fun spCoreGraphQlHarness(service: ExecutionGraphQlService, resolver: ObjectProvider<ru.spliterash.core.security.principal.PrincipalResolver>) =
         GraphQlHarness(service, resolver = resolver.getIfAvailable { ru.spliterash.core.security.principal.TokenPrincipalResolver() })
 
-    private var manual: OutboxDrain? = null
+    private var manual: ScheduledTasks? = null
 
     // The starter starts the scheduler when the context is ready; pausing earlier would be undone by that start.
     @EventListener(ApplicationReadyEvent::class)

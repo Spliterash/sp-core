@@ -31,6 +31,23 @@ object SqlCapture {
     }
 }
 
+/** The statements of a measured block: [reads] are `select`s (also `with`), [writes] `insert`/`update`/`delete`/`merge`. */
+data class SqlMeasure<T>(val result: T, val statements: List<String>) {
+    val reads: Int get() = statements.count { kind(it) == Kind.READ }
+    val writes: Int get() = statements.count { kind(it) == Kind.WRITE }
+
+    private enum class Kind { READ, WRITE, OTHER }
+
+    private fun kind(sql: String): Kind = when (sql.trimStart().substringBefore(' ').lowercase()) {
+        "select", "with" -> Kind.READ
+        "insert", "update", "delete", "merge" -> Kind.WRITE
+        else -> Kind.OTHER
+    }
+}
+
+/** Runs [block] and returns its result with the SQL it sent, split into reads and writes. */
+fun <T> measureSql(block: () -> T): SqlMeasure<T> = SqlCapture.capture(block).let { (result, statements) -> SqlMeasure(result, statements) }
+
 /**
  * Runs [block] and fails unless it sent exactly [expected] SQL statements: the contract of a loading plan, so that an N+1
  * is a red test and not a slow page.

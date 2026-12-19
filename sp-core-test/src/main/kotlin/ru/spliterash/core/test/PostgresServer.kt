@@ -10,7 +10,11 @@ import javax.sql.DataSource
 object PostgresServer {
     private const val DEFAULT_IMAGE = "postgres:17-alpine"
 
+    /** How many times the container was started in this JVM: always 0 or 1. */
+    val starts = AtomicInteger()
+
     val container: PostgreSQLContainer by lazy {
+        starts.incrementAndGet()
         val image = System.getProperty("spcore.postgres.image") ?: DEFAULT_IMAGE
         PostgreSQLContainer(DockerImageName.parse(image).asCompatibleSubstituteFor("postgres"))
             .withCommand("postgres", "-c", "max_connections=300")

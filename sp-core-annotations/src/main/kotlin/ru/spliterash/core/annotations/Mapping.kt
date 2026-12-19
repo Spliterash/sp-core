@@ -2,7 +2,11 @@ package ru.spliterash.core.annotations
 
 import kotlin.reflect.KClass
 
-/** Replaces the name a class or property has in the API; used for enum-like discriminators such as `@oneOf` keys. */
+/**
+ * Replaces the name a class or property has in the API; used for enum-like discriminators such as `@oneOf` keys.
+ *
+ * @property value the name in the API
+ */
 @Retention(AnnotationRetention.BINARY)
 @Target(AnnotationTarget.CLASS, AnnotationTarget.PROPERTY)
 public annotation class ApiName(val value: String)
@@ -13,7 +17,10 @@ public annotation class ApiName(val value: String)
  */
 @Retention(AnnotationRetention.BINARY)
 @Target(AnnotationTarget.CLASS)
-public annotation class ExhaustiveHandler(val handler: KClass<*>)
+public annotation class ExhaustiveHandler(
+    /** The handler interface of the hierarchy. */
+    val handler: KClass<*>,
+)
 
 /** The scalar filter inputs of the schema a custom filter operation can extend. */
 public enum class FilterKind { ID, STRING, INT, LONG, FLOAT, BOOLEAN, INSTANT, DURATION, ENUM }

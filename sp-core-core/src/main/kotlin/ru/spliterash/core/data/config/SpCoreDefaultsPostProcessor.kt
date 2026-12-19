@@ -26,6 +26,8 @@ class SpCoreDefaultsPostProcessor : EnvironmentPostProcessor {
             "spring.jpa.hibernate.naming.physical-strategy" to SpCoreHibernateSettings.NAMING,
             "spring.flyway.schemas" to "public,history",
             "db-scheduler.polling-strategy" to "lock_and_fetch",
+            // The schema is the assembled META-INF/sp-core/schema.graphqls; the graphql/ fragments of the project and of the modules are its input, not a second schema.
+            "spring.graphql.schema.locations" to "classpath:META-INF/sp-core/fragments/",
             // Lettuce waits 60 s by default; a dead Redis must not stall event publishing for that long.
             "spring.data.redis.timeout" to "2s",
         ) + SpCoreHibernateSettings.SCHEMA.mapKeys { (key, _) -> "spring.jpa.properties.$key" }

@@ -71,7 +71,7 @@ The table comes from `META-INF/sp-core/static/after/scheduled_tasks.sql` and is 
         assertThat(receipt.sent).containsExactly(ReceiptData(product.id, 2))
 ```
 
-`OutboxDrain` (from `sp-core-test`) runs the tasks that are due at the time of the test clock, in the test thread, and
+`ScheduledTasks` (from `sp-core-test`) runs the tasks that are due at the time of the test clock, in the test thread, and
 rethrows the exception of a failed task. Set `sp-core.test.outbox-manual=true` so that the background scheduler is paused
 and only the drain executes tasks. A task that is not due yet (a delay, a retry pause) is left alone until the test clock
 is advanced.

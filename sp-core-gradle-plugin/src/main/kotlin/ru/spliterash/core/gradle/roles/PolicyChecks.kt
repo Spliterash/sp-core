@@ -31,6 +31,8 @@ internal object PolicyChecks {
      * Every root field of Mutation is a generated CRUD mutation, an @Action, a function of GlobalActions or one of the runtime's own;
      * every field of Subscription is declared with @ApiSubscription. The permission each one needs is then known from the catalog.
      */
+    private val SELF_CHECKED = setOf("applyTemplate", "bulkApplyTemplates", "restoreTemplateKeys")
+
     fun rootFields(schema: String, model: ApiModel): List<String> {
         val mutations = HashMap<String, String>()
         for (e in model.entities) {
@@ -40,8 +42,11 @@ internal object PolicyChecks {
                 if (e.bulk) mutations["bulkUpdate${e.name}"] = "${e.name}.update"
             }
             if ("DELETE" in e.mutations) mutations["delete${e.name}"] = "${e.name}.delete"
+            if (e.bulk && e.templated != null) mutations["bulkRevert${e.name}ToTemplate"] = "${e.name}.actions.revertToTemplate"
+            // A meta is changed with the right to update its holder.
+            e.meta?.takeIf { it.mutations }?.let { m -> listOf("attach", "update", "detach").forEach { mutations[it + e.name] = "${m.holder}.update" } }
         }
-        for (a in model.actions) mutations[if (a.entity != null) a.name + a.entity else a.name] = if (a.entity != null) "${a.entity}.actions.${a.name}" else "global.${a.name}"
+        for (a in model.actions) mutations[a.field ?: if (a.entity != null) a.name + a.entity else a.name] = if (a.entity != null) "${a.entity}.actions.${a.name}" else "global.${a.name}"
         for (g in RolePolicyBuilder.BUILTIN_GLOBALS) mutations[g] = "global.$g"
         val subscriptions = model.subscriptions.map { it.name }.toSet()
         val known = model.permissions.map { it.key }.toSet() + RolePolicyBuilder.BUILTIN_GLOBALS.map { "global.$it" }
@@ -49,6 +54,8 @@ internal object PolicyChecks {
         val types = Parser().parseDocument(schema).definitions.filterIsInstance<ObjectTypeDefinition>()
         for (t in types.filter { it.name == "Mutation" }) for (f in t.fieldDefinitions) {
             val key = mutations[f.name]
+            // The right depends on the template of the instance the caller names, so the runtime checks it per instance.
+            if (f.name in SELF_CHECKED) continue
             if (key == null) out += "Mutation.${f.name} has no permission: make it a generated CRUD mutation, an @Action of an entity or a function of GlobalActions"
             else if (key !in known) out += "Mutation.${f.name} needs the permission '${key}', which is not in the catalog"
         }

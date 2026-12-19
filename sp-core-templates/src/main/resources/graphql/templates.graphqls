@@ -1,0 +1,130 @@
+enum TemplateStatus {
+  NEVER_APPLIED
+  UP_TO_DATE
+  STALE
+}
+
+enum TemplateDeleteMode {
+  UNLINK
+  DELETE_GENERATED
+}
+
+input TemplateStatusFilter {
+  eq: TemplateStatus
+  in: [TemplateStatus!]
+  isNull: Boolean
+}
+
+interface TemplateInstance {
+  id: ID!
+  version: Int!
+  template: String!
+  status: TemplateStatus!
+  appliedAt: Instant
+  appliedRevision: Int
+  excludedKeys: [String!]!
+}
+
+type TemplateFieldState {
+  field: String!
+  value: String
+  overridden: Boolean!
+  reversible: Boolean!
+}
+
+type TemplateLink {
+  instance: TemplateInstance
+  key: String!
+  overrides: [String!]!
+  fields: [TemplateFieldState!]!
+}
+
+enum TemplateAction {
+  CREATE
+  UPDATE
+  DELETE
+  SKIP
+  EXCLUDED
+  CONFLICT
+}
+
+enum TemplateConflictReason {
+  DELETE_OVERRIDDEN
+  SLOT_UNMANAGED
+  SLOT_FOREIGN
+  REFERENCE_MISSING
+}
+
+type TemplateFieldChange {
+  field: String!
+  from: String!
+  to: String!
+  overridden: Boolean!
+}
+
+type TemplatePlanItem {
+  key: String!
+  type: String!
+  id: ID
+  action: TemplateAction!
+  reason: TemplateConflictReason
+  occupantId: ID
+  changes: [TemplateFieldChange!]!
+}
+
+type TemplatePlan {
+  instance: TemplateInstance!
+  fingerprint: String!
+  items: [TemplatePlanItem!]!
+  unchangedCount: Int!
+}
+
+enum TemplateConflictResolve {
+  UNLINK
+  DELETE
+}
+
+input TemplateItemInput {
+  key: String!
+  skip: Boolean
+  overwriteFields: [String!]
+  takeover: Boolean
+  resolve: TemplateConflictResolve
+}
+
+input TemplateApplyInput {
+  instanceId: ID!
+  fingerprint: String!
+}
+
+type TemplateApplied {
+  created: Int!
+  updated: Int!
+  deleted: Int!
+  skipped: [String!]!
+  instance: TemplateInstance!
+}
+
+type TemplatesApplied {
+  items: [TemplateApplied!]!
+}
+
+type TemplateKeysRestored {
+  instance: TemplateInstance!
+}
+
+union ApplyTemplateResult = TemplateApplied | NotFound | ValidationFailed | VersionConflict | HasReferences
+
+union BulkApplyTemplatesResult = TemplatesApplied | BulkFailed
+
+union RestoreTemplateKeysResult = TemplateKeysRestored | NotFound | ValidationFailed | VersionConflict
+
+extend type Query {
+  templatePlan(instanceId: ID!): TemplatePlan
+}
+
+extend type Mutation {
+  applyTemplate(instanceId: ID!, fingerprint: String!, items: [TemplateItemInput!]): ApplyTemplateResult!
+  bulkApplyTemplates(items: [TemplateApplyInput!]!): BulkApplyTemplatesResult!
+  restoreTemplateKeys(instanceId: ID!, expectedVersion: Int!, keys: [String!]!): RestoreTemplateKeysResult!
+}

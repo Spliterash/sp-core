@@ -39,6 +39,26 @@ class GraphQlResult(private val spec: Map<String, Any?>) {
         return current
     }
 
+    /** The member (`__typename`) of the union value at [path]; the document must select `__typename`. */
+    fun memberName(path: String): String? = (get(path) as? Map<*, *>)?.get("__typename") as? String
+
+    /**
+     * The value at [path] (the only field of the data when null), failing the test unless its `__typename` is [typeName]. The message
+     * carries what came instead: the `__typename`, and the `code` and `message` when the document selected them.
+     */
+    fun expectMember(typeName: String, path: String? = null): Map<String, Any?> {
+        val at = path ?: data?.keys?.singleOrNull() ?: throw AssertionError("Expected $typeName but the response has no data: $this")
+        val value = get(at) as? Map<*, *> ?: throw AssertionError("Expected $typeName at $at but got ${get(at)}; errors: $errors")
+        if (value["__typename"] != typeName) {
+            throw AssertionError("Expected $typeName at $at but got ${value["__typename"]} (code=${value["code"]}, message=${value["message"]}): $value")
+        }
+        @Suppress("UNCHECKED_CAST")
+        return value as Map<String, Any?>
+    }
+
+    /** [expectMember] by the simple name of [T]. */
+    inline fun <reified T : Any> expectMember(path: String? = null): Map<String, Any?> = expectMember(T::class.java.simpleName, path)
+
     override fun toString() = spec.toString()
 }
 

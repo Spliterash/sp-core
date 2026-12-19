@@ -30,8 +30,44 @@ internal object LocalRepo {
             repo, "sp-core-ksp", version, jar(processor) { true },
             listOf("io.github.spliterash.spcore:sp-core-annotations:$version", "com.google.devtools.ksp:symbol-processing-api:${System.getProperty("spcore.kspVersion")}"),
         )
+        publish(repo, "sp-core-state-machine", version, jar(compileExportStub()) { true }, emptyList())
         publish(repo, "sp-core-test-contributor", version, jar(compileContributor(processor)) { true }, listOf("io.github.spliterash.spcore:sp-core-ksp:$version"))
         repo
+    }
+
+    /**
+     * The real `ExportMain` needs the whole runtime of the machines; the plugin only runs it and reads what it writes, so the fixture
+     * has a stand-in with the same class name: the diagram comes from `machine.txt` of the project, and `impure.txt` makes it fail like a `define()` that touches a bean.
+     */
+    private fun compileExportStub(): File {
+        val compilation = KotlinCompilation().apply {
+            sources = listOf(SourceFile.java("ExportMain.java", """
+                package ru.spliterash.core.statemachine.tooling;
+                import java.io.File;
+                import java.nio.file.Files;
+                import java.util.List;
+
+                public class ExportMain {
+                    public static void main(String[] args) throws Exception {
+                        List<String> a = List.of(args);
+                        File out = new File(a.get(a.indexOf("--out") + 1));
+                        File summary = new File(a.get(a.indexOf("--summary") + 1));
+                        if (new File("impure.txt").exists()) {
+                            System.err.println("OrderMachine: define() must be a pure description of the machine");
+                            System.exit(1);
+                        }
+                        out.mkdirs();
+                        Files.copy(new File("machine.txt").toPath(), new File(out, "OrderMachine.mmd").toPath());
+                        Files.writeString(summary.toPath(), "[{\"machine\":\"OrderMachine\",\"entity\":\"Order\",\"initial\":\"NEW\",\"terminal\":[\"DONE\"]}]");
+                    }
+                }
+            """.trimIndent()))
+            inheritClassPath = false
+            workingDir = Files.createTempDirectory("spcore-export").toFile()
+        }
+        val result = compilation.compile()
+        assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
+        return result.outputDirectory
     }
 
     /** A SchemaDirectiveContributor in its own jar, registered through META-INF/services like a module of sp-core would. */
