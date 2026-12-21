@@ -130,20 +130,34 @@ class KeycloakResourceServerTest {
     }
 
     @Test
-    fun `an invalid token closes the connection with 4401`() {
+    fun `an invalid token closes the connection with 4403`() {
         val client = connect(tokens.token(UUID.randomUUID(), audience = "somebody-else"))
-        assertThat(client.closed.get(10, TimeUnit.SECONDS)).isEqualTo(4401)
+        assertThat(client.closed.get(10, TimeUnit.SECONDS)).isEqualTo(4403)
     }
 
     @Test
-    fun `the connection is closed with 4401 when the token expires`() {
+    fun `an established connection stays open after token expiry, while a new subscribe closes with 4403`() {
         query(null) // the first call reads the discovery document of the issuer
-        val started = System.currentTimeMillis()
-        val client = connect(tokens.token(UUID.randomUUID(), expiresIn = Duration.ofSeconds(5)))
+        val id = UUID.randomUUID()
+        val client = connect(tokens.token(id, listOf("moderator"), expiresIn = Duration.ofSeconds(2)))
         client.await("connection_ack")
         assertThat(client.messages.joinToString()).contains("connection_ack")
-        assertThat(client.closed.get(15, TimeUnit.SECONDS)).isEqualTo(4401)
-        assertThat(System.currentTimeMillis() - started).isGreaterThan(2000)
+
+        // A subscription opened before expiry works, and the server does not tear down the socket once exp passes.
+        client.socket.sendText("{\"id\":\"1\",\"type\":\"subscribe\",\"payload\":{\"query\":\"subscription { identity }\"}}", true)
+        client.await("$id|moderator")
+        assertThat(client.messages.joinToString()).contains("$id|moderator")
+
+        Thread.sleep(2500)
+        assertThat(client.closed.isDone).isFalse()
+        client.socket.sendText("{\"type\":\"ping\"}", true)
+        client.await("\"pong\"")
+        assertThat(client.messages.joinToString()).contains("\"pong\"")
+        assertThat(client.closed.isDone).isFalse()
+
+        // Starting a new subscribe after exp closes the socket with non-fatal 4403 so graphql-ws clients refresh and reconnect.
+        client.socket.sendText("{\"id\":\"2\",\"type\":\"subscribe\",\"payload\":{\"query\":\"subscription { identity }\"}}", true)
+        assertThat(client.closed.get(10, TimeUnit.SECONDS)).isEqualTo(4403)
     }
 
     companion object {

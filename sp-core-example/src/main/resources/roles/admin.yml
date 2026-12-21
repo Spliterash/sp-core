@@ -10,8 +10,8 @@ grants:
     list: true
     read: true
     relations:
-      banRecords: true
       ownSettings: true
+    subscribe: true
     update: true
   AccountBan:
     create: true
@@ -30,8 +30,15 @@ grants:
     delete: true
     list: true
     read: true
+    subscribe: true
     subscriptions:
       accountSettingChanged: true
+    update: true
+  Parcel:
+    create: true
+    delete: true
+    list: true
+    read: true
     update: true
   Product:
     actions:
@@ -40,29 +47,31 @@ grants:
     delete: true
     list: true
     read: true
+    subscribe: true
     update: true
   ProductCategory:
     create: true
     delete: true
+    fields:
+      forceUpperCase:
+        write: true
     history: true
     list: true
     read: true
-    relations:
-      products: true
+    subscribe: true
     update: true
   RewardPack:
     create: true
     delete: true
     list: true
     read: true
+    subscribe: true
     update: true
   Shop:
     create: true
     delete: true
     list: true
     read: true
-    relations:
-      sales: true
     update: true
   ShopItem:
     actions:
@@ -82,8 +91,6 @@ grants:
     create: true
     list: true
     read: true
-    relations:
-      generatedShopItems: true
     update: true
   ShopItemKitTemplateSettings:
     list: true
@@ -103,11 +110,15 @@ grants:
         write: true
     list: true
     read: true
-    relations:
-      transitions: true
   StateTransition:
     list: true
     read: true
+  Warehouse:
+    create: true
+    delete: true
+    list: true
+    read: true
+    update: true
   Wallet:
     actions:
       configure: true
@@ -133,8 +144,6 @@ grants:
     create: true
     list: true
     read: true
-    relations:
-      generatedShopTiers: true
     update: true
   ShopTierExpireTemplateSettings:
     list: true
@@ -147,8 +156,6 @@ grants:
     create: true
     list: true
     read: true
-    relations:
-      generatedShopTiers: true
     update: true
   ShopTierRepeatTemplateSettings:
     list: true

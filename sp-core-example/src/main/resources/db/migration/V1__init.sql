@@ -38,6 +38,44 @@ Statement 4
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
+CREATE TABLE "history"."product_category_aud" (
+	"id" uuid NOT NULL,
+	"rev" bigint NOT NULL,
+	"position" integer,
+	"version" integer,
+	"revtype" smallint,
+	"name_mod" boolean,
+	"position_mod" boolean,
+	"version_mod" boolean,
+	"name" text COLLATE "pg_catalog"."default"
+);
+
+/*
+Statement 5
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX product_category_aud_pkey ON history.product_category_aud USING btree (rev, id);
+
+/*
+Statement 6
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "history"."product_category_aud" ADD CONSTRAINT "product_category_aud_pkey" PRIMARY KEY USING INDEX "product_category_aud_pkey";
+
+/*
+Statement 7
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE INDEX product_category_aud_id_rev_idx ON history.product_category_aud USING btree (id, rev);
+
+/*
+Statement 8
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
 CREATE TABLE "history"."promo_aud" (
 	"id" uuid NOT NULL,
 	"rev" bigint NOT NULL,
@@ -51,28 +89,28 @@ CREATE TABLE "history"."promo_aud" (
 );
 
 /*
-Statement 5
+Statement 9
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
 CREATE UNIQUE INDEX promo_aud_pkey ON history.promo_aud USING btree (rev, id);
 
 /*
-Statement 6
+Statement 10
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
 ALTER TABLE "history"."promo_aud" ADD CONSTRAINT "promo_aud_pkey" PRIMARY KEY USING INDEX "promo_aud_pkey";
 
 /*
-Statement 7
+Statement 11
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
 CREATE INDEX promo_aud_id_rev_idx ON history.promo_aud USING btree (id, rev);
 
 /*
-Statement 8
+Statement 12
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
@@ -86,42 +124,509 @@ CREATE TABLE "history"."revinfo" (
 );
 
 /*
-Statement 9
+Statement 13
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
 CREATE UNIQUE INDEX revinfo_pkey ON history.revinfo USING btree (rev);
 
 /*
-Statement 10
+Statement 14
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
 ALTER TABLE "history"."revinfo" ADD CONSTRAINT "revinfo_pkey" PRIMARY KEY USING INDEX "revinfo_pkey";
 
 /*
-Statement 11
+Statement 15
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
-CREATE INDEX revinfo_change_group_idx ON history.revinfo USING btree (change_group_id);
+CREATE INDEX idx_revinfo_change_group_id ON history.revinfo USING btree (change_group_id);
 
 /*
-Statement 12
+Statement 16
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
-ALTER TABLE "history"."promo_aud" ADD CONSTRAINT "FK9pdpe5isity765dp6bmbj3u48" FOREIGN KEY (rev) REFERENCES history.revinfo(rev) NOT VALID;
+ALTER TABLE "history"."product_category_aud" ADD CONSTRAINT "fk_product_category_aud_rev" FOREIGN KEY (rev) REFERENCES history.revinfo(rev) NOT VALID;
 
 /*
-Statement 13
+Statement 17
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
-ALTER TABLE "history"."promo_aud" VALIDATE CONSTRAINT "FK9pdpe5isity765dp6bmbj3u48";
+ALTER TABLE "history"."product_category_aud" VALIDATE CONSTRAINT "fk_product_category_aud_rev";
 
 /*
-Statement 14
+Statement 18
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "history"."promo_aud" ADD CONSTRAINT "fk_promo_aud_rev" FOREIGN KEY (rev) REFERENCES history.revinfo(rev) NOT VALID;
+
+/*
+Statement 19
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "history"."promo_aud" VALIDATE CONSTRAINT "fk_promo_aud_rev";
+
+/*
+Statement 20
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE TABLE "history"."shop_item_aud" (
+	"id" uuid NOT NULL,
+	"template_instance_id" uuid,
+	"rev" bigint NOT NULL,
+	"version" integer,
+	"revtype" smallint,
+	"template_link_mod" boolean,
+	"title_mod" boolean,
+	"version_mod" boolean,
+	"template_key" text COLLATE "pg_catalog"."default",
+	"title" text COLLATE "pg_catalog"."default",
+	"template_overrides" text[] COLLATE "pg_catalog"."default"
+);
+
+/*
+Statement 21
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "history"."shop_item_aud" ADD CONSTRAINT "fk_shop_item_aud_rev" FOREIGN KEY (rev) REFERENCES history.revinfo(rev) NOT VALID;
+
+/*
+Statement 22
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "history"."shop_item_aud" VALIDATE CONSTRAINT "fk_shop_item_aud_rev";
+
+/*
+Statement 23
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX shop_item_aud_pkey ON history.shop_item_aud USING btree (rev, id);
+
+/*
+Statement 24
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "history"."shop_item_aud" ADD CONSTRAINT "shop_item_aud_pkey" PRIMARY KEY USING INDEX "shop_item_aud_pkey";
+
+/*
+Statement 25
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE INDEX shop_item_aud_id_rev_idx ON history.shop_item_aud USING btree (id, rev);
+
+/*
+Statement 26
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE TABLE "history"."shop_item_expire_meta_aud" (
+	"holder_id" uuid,
+	"id" uuid NOT NULL,
+	"rev" bigint NOT NULL,
+	"days" integer,
+	"version" integer,
+	"revtype" smallint,
+	"days_mod" boolean,
+	"holder_mod" boolean,
+	"version_mod" boolean
+);
+
+/*
+Statement 27
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "history"."shop_item_expire_meta_aud" ADD CONSTRAINT "fk_shop_item_expire_meta_aud_rev" FOREIGN KEY (rev) REFERENCES history.revinfo(rev) NOT VALID;
+
+/*
+Statement 28
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "history"."shop_item_expire_meta_aud" VALIDATE CONSTRAINT "fk_shop_item_expire_meta_aud_rev";
+
+/*
+Statement 29
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX shop_item_expire_meta_aud_pkey ON history.shop_item_expire_meta_aud USING btree (rev, id);
+
+/*
+Statement 30
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "history"."shop_item_expire_meta_aud" ADD CONSTRAINT "shop_item_expire_meta_aud_pkey" PRIMARY KEY USING INDEX "shop_item_expire_meta_aud_pkey";
+
+/*
+Statement 31
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE INDEX shop_item_expire_meta_aud_id_rev_idx ON history.shop_item_expire_meta_aud USING btree (id, rev);
+
+/*
+Statement 32
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE TABLE "history"."shop_item_weapon_meta_aud" (
+	"holder_id" uuid,
+	"id" uuid NOT NULL,
+	"rev" bigint NOT NULL,
+	"damage" integer,
+	"version" integer,
+	"revtype" smallint,
+	"damage_mod" boolean,
+	"holder_mod" boolean,
+	"version_mod" boolean,
+	"weapon_mod" boolean,
+	"weapon" text COLLATE "pg_catalog"."default"
+);
+
+/*
+Statement 33
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "history"."shop_item_weapon_meta_aud" ADD CONSTRAINT "fk_shop_item_weapon_meta_aud_rev" FOREIGN KEY (rev) REFERENCES history.revinfo(rev) NOT VALID;
+
+/*
+Statement 34
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "history"."shop_item_weapon_meta_aud" VALIDATE CONSTRAINT "fk_shop_item_weapon_meta_aud_rev";
+
+/*
+Statement 35
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX shop_item_weapon_meta_aud_pkey ON history.shop_item_weapon_meta_aud USING btree (rev, id);
+
+/*
+Statement 36
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "history"."shop_item_weapon_meta_aud" ADD CONSTRAINT "shop_item_weapon_meta_aud_pkey" PRIMARY KEY USING INDEX "shop_item_weapon_meta_aud_pkey";
+
+/*
+Statement 37
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE INDEX shop_item_weapon_meta_aud_id_rev_idx ON history.shop_item_weapon_meta_aud USING btree (id, rev);
+
+/*
+Statement 38
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE TABLE "history"."shop_tier_aud" (
+	"template_instance_id" uuid,
+	"shop_id" uuid,
+	"id" uuid NOT NULL,
+	"rev" bigint NOT NULL,
+	"version" integer,
+	"level" integer,
+	"revtype" smallint,
+	"template_link_mod" boolean,
+	"version_mod" boolean,
+	"shop_mod" boolean,
+	"condition_mod" boolean,
+	"level_mod" boolean,
+	"content_mod" boolean,
+	"condition" text COLLATE "pg_catalog"."default",
+	"content" text COLLATE "pg_catalog"."default",
+	"template_key" text COLLATE "pg_catalog"."default",
+	"template_overrides" text[] COLLATE "pg_catalog"."default"
+);
+
+/*
+Statement 39
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "history"."shop_tier_aud" ADD CONSTRAINT "fk_shop_tier_aud_rev" FOREIGN KEY (rev) REFERENCES history.revinfo(rev) NOT VALID;
+
+/*
+Statement 40
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "history"."shop_tier_aud" VALIDATE CONSTRAINT "fk_shop_tier_aud_rev";
+
+/*
+Statement 41
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX shop_tier_aud_pkey ON history.shop_tier_aud USING btree (rev, id);
+
+/*
+Statement 42
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "history"."shop_tier_aud" ADD CONSTRAINT "shop_tier_aud_pkey" PRIMARY KEY USING INDEX "shop_tier_aud_pkey";
+
+/*
+Statement 43
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE INDEX shop_tier_aud_id_rev_idx ON history.shop_tier_aud USING btree (id, rev);
+
+/*
+Statement 44
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE TABLE "history"."template_instance_aud" (
+	"id" uuid NOT NULL,
+	"rev" bigint NOT NULL,
+	"applied_at" timestamp(6) with time zone,
+	"version" integer,
+	"applied_revision" integer,
+	"revtype" smallint,
+	"version_mod" boolean,
+	"status_mod" boolean,
+	"applied_at_mod" boolean,
+	"params_mod" boolean,
+	"excluded_keys_mod" boolean,
+	"applied_revision_mod" boolean,
+	"status" text COLLATE "pg_catalog"."default",
+	"template" text COLLATE "pg_catalog"."default" NOT NULL,
+	"excluded_keys" text[] COLLATE "pg_catalog"."default",
+	"params" jsonb
+);
+
+/*
+Statement 45
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "history"."template_instance_aud" ADD CONSTRAINT "template_instance_aud_status_check" CHECK((status = ANY (ARRAY['NEVER_APPLIED'::text, 'UP_TO_DATE'::text, 'STALE'::text])));
+
+/*
+Statement 46
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "history"."template_instance_aud" ADD CONSTRAINT "fk_template_instance_aud_rev" FOREIGN KEY (rev) REFERENCES history.revinfo(rev) NOT VALID;
+
+/*
+Statement 47
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "history"."template_instance_aud" VALIDATE CONSTRAINT "fk_template_instance_aud_rev";
+
+/*
+Statement 48
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX template_instance_aud_pkey ON history.template_instance_aud USING btree (rev, id);
+
+/*
+Statement 49
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "history"."template_instance_aud" ADD CONSTRAINT "template_instance_aud_pkey" PRIMARY KEY USING INDEX "template_instance_aud_pkey";
+
+/*
+Statement 50
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE INDEX template_instance_aud_id_rev_idx ON history.template_instance_aud USING btree (id, rev);
+
+/*
+Statement 51
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE TABLE "history"."template_settings_aud" (
+	"id" uuid NOT NULL,
+	"rev" bigint NOT NULL,
+	"version" integer,
+	"revtype" smallint,
+	"settings_mod" boolean,
+	"version_mod" boolean,
+	"template" text COLLATE "pg_catalog"."default" NOT NULL,
+	"data" jsonb
+);
+
+/*
+Statement 52
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "history"."template_settings_aud" ADD CONSTRAINT "fk_template_settings_aud_rev" FOREIGN KEY (rev) REFERENCES history.revinfo(rev) NOT VALID;
+
+/*
+Statement 53
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "history"."template_settings_aud" VALIDATE CONSTRAINT "fk_template_settings_aud_rev";
+
+/*
+Statement 54
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX template_settings_aud_pkey ON history.template_settings_aud USING btree (rev, id);
+
+/*
+Statement 55
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "history"."template_settings_aud" ADD CONSTRAINT "template_settings_aud_pkey" PRIMARY KEY USING INDEX "template_settings_aud_pkey";
+
+/*
+Statement 56
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE INDEX template_settings_aud_id_rev_idx ON history.template_settings_aud USING btree (id, rev);
+
+/*
+Statement 57
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE TABLE "public"."account" (
+	"id" uuid NOT NULL,
+	"created_at" timestamp(6) with time zone NOT NULL,
+	"updated_at" timestamp(6) with time zone NOT NULL,
+	"version" integer NOT NULL,
+	"mail" text COLLATE "pg_catalog"."default",
+	"nickname" text COLLATE "pg_catalog"."default"
+);
+
+/*
+Statement 58
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX account_pkey ON public.account USING btree (id);
+
+/*
+Statement 59
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."account" ADD CONSTRAINT "account_pkey" PRIMARY KEY USING INDEX "account_pkey";
+
+/*
+Statement 60
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE TABLE "public"."account_ban" (
+	"account_id" uuid NOT NULL,
+	"id" uuid NOT NULL,
+	"created_at" timestamp(6) with time zone NOT NULL,
+	"updated_at" timestamp(6) with time zone NOT NULL,
+	"version" integer NOT NULL,
+	"active" boolean NOT NULL,
+	"anticheat_log" text COLLATE "pg_catalog"."default",
+	"reason" text COLLATE "pg_catalog"."default",
+	"staff_reason" text COLLATE "pg_catalog"."default"
+);
+
+/*
+Statement 61
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."account_ban" ADD CONSTRAINT "fk_account_ban_account_id" FOREIGN KEY (account_id) REFERENCES account(id) NOT VALID;
+
+/*
+Statement 62
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."account_ban" VALIDATE CONSTRAINT "fk_account_ban_account_id";
+
+/*
+Statement 63
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX account_ban_pkey ON public.account_ban USING btree (id);
+
+/*
+Statement 64
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."account_ban" ADD CONSTRAINT "account_ban_pkey" PRIMARY KEY USING INDEX "account_ban_pkey";
+
+/*
+Statement 65
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE TABLE "public"."account_setting" (
+	"account_id" uuid NOT NULL,
+	"id" uuid NOT NULL,
+	"created_at" timestamp(6) with time zone NOT NULL,
+	"updated_at" timestamp(6) with time zone NOT NULL,
+	"version" integer NOT NULL,
+	"name" text COLLATE "pg_catalog"."default",
+	"value" text COLLATE "pg_catalog"."default"
+);
+
+/*
+Statement 66
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."account_setting" ADD CONSTRAINT "fk_account_setting_account_id" FOREIGN KEY (account_id) REFERENCES account(id) NOT VALID;
+
+/*
+Statement 67
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."account_setting" VALIDATE CONSTRAINT "fk_account_setting_account_id";
+
+/*
+Statement 68
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX account_setting_pkey ON public.account_setting USING btree (id);
+
+/*
+Statement 69
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."account_setting" ADD CONSTRAINT "account_setting_pkey" PRIMARY KEY USING INDEX "account_setting_pkey";
+
+/*
+Statement 70
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
@@ -134,35 +639,79 @@ CREATE TABLE "public"."bonus_claim" (
 );
 
 /*
-Statement 15
+Statement 71
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
 CREATE UNIQUE INDEX bonus_claim_pkey ON public.bonus_claim USING btree (id);
 
 /*
-Statement 16
+Statement 72
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
 ALTER TABLE "public"."bonus_claim" ADD CONSTRAINT "bonus_claim_pkey" PRIMARY KEY USING INDEX "bonus_claim_pkey";
 
 /*
-Statement 17
+Statement 73
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
 CREATE UNIQUE INDEX bonus_claim_slot_key ON public.bonus_claim USING btree (slot);
 
 /*
-Statement 18
+Statement 74
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
 ALTER TABLE "public"."bonus_claim" ADD CONSTRAINT "bonus_claim_slot_key" UNIQUE USING INDEX "bonus_claim_slot_key";
 
 /*
-Statement 19
+Statement 75
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE TABLE "public"."catalog_product" (
+	"category_id" uuid NOT NULL,
+	"id" uuid NOT NULL,
+	"pack_id" uuid,
+	"created_at" timestamp(6) with time zone NOT NULL,
+	"updated_at" timestamp(6) with time zone NOT NULL,
+	"price" integer NOT NULL,
+	"version" integer NOT NULL,
+	"title" text COLLATE "pg_catalog"."default"
+);
+
+/*
+Statement 76
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX catalog_product_pkey ON public.catalog_product USING btree (id);
+
+/*
+Statement 77
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."catalog_product" ADD CONSTRAINT "catalog_product_pkey" PRIMARY KEY USING INDEX "catalog_product_pkey";
+
+/*
+Statement 78
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE INDEX catalog_product_title_trgm_idx ON public.catalog_product USING gin (title gin_trgm_ops);
+
+/*
+Statement 79
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."catalog_product" ADD CONSTRAINT "ex_catalog_product_pack_price" EXCLUDE USING gist (pack_id WITH =, price WITH =) WHERE ((pack_id IS NOT NULL));
+
+/*
+Statement 80
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
@@ -175,21 +724,158 @@ CREATE TABLE "public"."category" (
 );
 
 /*
-Statement 20
+Statement 81
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
 CREATE UNIQUE INDEX category_pkey ON public.category USING btree (id);
 
 /*
-Statement 21
+Statement 82
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
 ALTER TABLE "public"."category" ADD CONSTRAINT "category_pkey" PRIMARY KEY USING INDEX "category_pkey";
 
 /*
-Statement 22
+Statement 83
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE TABLE "public"."parcel" (
+	"id" uuid NOT NULL,
+	"spare_id" uuid,
+	"warehouse_id" uuid NOT NULL,
+	"created_at" timestamp(6) with time zone NOT NULL,
+	"updated_at" timestamp(6) with time zone NOT NULL,
+	"version" integer NOT NULL,
+	"barcode" text COLLATE "pg_catalog"."default",
+	"code" text COLLATE "pg_catalog"."default",
+	"label" text COLLATE "pg_catalog"."default",
+	"region" text COLLATE "pg_catalog"."default"
+);
+
+/*
+Statement 84
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX parcel_barcode_key ON public.parcel USING btree (barcode);
+
+/*
+Statement 85
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."parcel" ADD CONSTRAINT "parcel_barcode_key" UNIQUE USING INDEX "parcel_barcode_key";
+
+/*
+Statement 86
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX parcel_pkey ON public.parcel USING btree (id);
+
+/*
+Statement 87
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."parcel" ADD CONSTRAINT "parcel_pkey" PRIMARY KEY USING INDEX "parcel_pkey";
+
+/*
+Statement 88
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX parcel_region_code_key ON public.parcel USING btree (region, code);
+
+/*
+Statement 89
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."parcel" ADD CONSTRAINT "parcel_region_code_key" UNIQUE USING INDEX "parcel_region_code_key";
+
+/*
+Statement 90
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX parcel_region_label_key ON public.parcel USING btree (region, label);
+
+/*
+Statement 91
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."parcel" ADD CONSTRAINT "parcel_region_label_key" UNIQUE USING INDEX "parcel_region_label_key";
+
+/*
+Statement 92
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX parcel_spare_id_key ON public.parcel USING btree (spare_id);
+
+/*
+Statement 93
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."parcel" ADD CONSTRAINT "parcel_spare_id_key" UNIQUE USING INDEX "parcel_spare_id_key";
+
+/*
+Statement 94
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE INDEX idx_parcel_label ON public.parcel USING btree (label);
+
+/*
+Statement 95
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE TABLE "public"."persisted_query" (
+	"id" uuid NOT NULL,
+	"created_at" timestamp with time zone NOT NULL,
+	"updated_at" timestamp with time zone NOT NULL,
+	"version" integer NOT NULL,
+	"hash" character(64) COLLATE "pg_catalog"."default" NOT NULL,
+	"query" text COLLATE "pg_catalog"."default" NOT NULL
+);
+
+/*
+Statement 96
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX persisted_query_hash_key ON public.persisted_query USING btree (hash);
+
+/*
+Statement 97
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."persisted_query" ADD CONSTRAINT "persisted_query_hash_key" UNIQUE USING INDEX "persisted_query_hash_key";
+
+/*
+Statement 98
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX persisted_query_pkey ON public.persisted_query USING btree (id);
+
+/*
+Statement 99
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."persisted_query" ADD CONSTRAINT "persisted_query_pkey" PRIMARY KEY USING INDEX "persisted_query_pkey";
+
+/*
+Statement 100
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
@@ -207,35 +893,105 @@ CREATE TABLE "public"."product" (
 );
 
 /*
-Statement 23
+Statement 101
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
-ALTER TABLE "public"."product" ADD CONSTRAINT "FK7l29ekt1x29jup80y2iigimyy" FOREIGN KEY (category_id) REFERENCES category(id) NOT VALID;
+ALTER TABLE "public"."product" ADD CONSTRAINT "fk_product_category_id" FOREIGN KEY (category_id) REFERENCES category(id) NOT VALID;
 
 /*
-Statement 24
+Statement 102
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
-ALTER TABLE "public"."product" VALIDATE CONSTRAINT "FK7l29ekt1x29jup80y2iigimyy";
+ALTER TABLE "public"."product" VALIDATE CONSTRAINT "fk_product_category_id";
 
 /*
-Statement 25
+Statement 103
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
 CREATE UNIQUE INDEX product_pkey ON public.product USING btree (id);
 
 /*
-Statement 26
+Statement 104
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
 ALTER TABLE "public"."product" ADD CONSTRAINT "product_pkey" PRIMARY KEY USING INDEX "product_pkey";
 
 /*
-Statement 27
+Statement 105
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE TABLE "public"."product_category" (
+	"id" uuid NOT NULL,
+	"created_at" timestamp(6) with time zone NOT NULL,
+	"updated_at" timestamp(6) with time zone NOT NULL,
+	"position" integer NOT NULL,
+	"version" integer NOT NULL,
+	"name" text COLLATE "pg_catalog"."default"
+);
+
+/*
+Statement 106
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."product_category" ADD CONSTRAINT "ck_product_category_position" CHECK(("position" <= 1000));
+
+/*
+Statement 107
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX product_category_name_key ON public.product_category USING btree (name);
+
+/*
+Statement 108
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."product_category" ADD CONSTRAINT "product_category_name_key" UNIQUE USING INDEX "product_category_name_key";
+
+/*
+Statement 109
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX product_category_pkey ON public.product_category USING btree (id);
+
+/*
+Statement 110
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."product_category" ADD CONSTRAINT "product_category_pkey" PRIMARY KEY USING INDEX "product_category_pkey";
+
+/*
+Statement 111
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE INDEX product_category_name_trgm_idx ON public.product_category USING gin (name gin_trgm_ops);
+
+/*
+Statement 112
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."catalog_product" ADD CONSTRAINT "fk_catalog_product_category_id" FOREIGN KEY (category_id) REFERENCES product_category(id) NOT VALID;
+
+/*
+Statement 113
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."catalog_product" VALIDATE CONSTRAINT "fk_catalog_product_category_id";
+
+/*
+Statement 114
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
@@ -249,21 +1005,63 @@ CREATE TABLE "public"."promo" (
 );
 
 /*
-Statement 28
+Statement 115
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
 CREATE UNIQUE INDEX promo_pkey ON public.promo USING btree (id);
 
 /*
-Statement 29
+Statement 116
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
 ALTER TABLE "public"."promo" ADD CONSTRAINT "promo_pkey" PRIMARY KEY USING INDEX "promo_pkey";
 
 /*
-Statement 30
+Statement 117
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE TABLE "public"."reward_pack" (
+	"id" uuid NOT NULL,
+	"created_at" timestamp(6) with time zone NOT NULL,
+	"updated_at" timestamp(6) with time zone NOT NULL,
+	"version" integer NOT NULL,
+	"name" text COLLATE "pg_catalog"."default",
+	"content" jsonb
+);
+
+/*
+Statement 118
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX reward_pack_pkey ON public.reward_pack USING btree (id);
+
+/*
+Statement 119
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."reward_pack" ADD CONSTRAINT "reward_pack_pkey" PRIMARY KEY USING INDEX "reward_pack_pkey";
+
+/*
+Statement 120
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."catalog_product" ADD CONSTRAINT "fk_catalog_product_pack_id" FOREIGN KEY (pack_id) REFERENCES reward_pack(id) NOT VALID;
+
+/*
+Statement 121
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."catalog_product" VALIDATE CONSTRAINT "fk_catalog_product_pack_id";
+
+/*
+Statement 122
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
@@ -277,21 +1075,55 @@ CREATE TABLE "public"."sale" (
 );
 
 /*
-Statement 31
+Statement 123
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
 CREATE UNIQUE INDEX sale_pkey ON public.sale USING btree (id);
 
 /*
-Statement 32
+Statement 124
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
 ALTER TABLE "public"."sale" ADD CONSTRAINT "sale_pkey" PRIMARY KEY USING INDEX "sale_pkey";
 
 /*
-Statement 33
+Statement 125
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE TABLE "public"."scheduled_operation" (
+	"id" uuid NOT NULL,
+	"author_id" uuid,
+	"created_at" timestamp with time zone NOT NULL,
+	"updated_at" timestamp with time zone NOT NULL,
+	"run_at" timestamp with time zone NOT NULL,
+	"finished_at" timestamp with time zone,
+	"version" integer NOT NULL,
+	"document" text COLLATE "pg_catalog"."default" NOT NULL,
+	"variables" text COLLATE "pg_catalog"."default",
+	"status" text COLLATE "pg_catalog"."default" NOT NULL,
+	"error_code" text COLLATE "pg_catalog"."default",
+	"error_message" text COLLATE "pg_catalog"."default"
+);
+
+/*
+Statement 126
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX scheduled_operation_pkey ON public.scheduled_operation USING btree (id);
+
+/*
+Statement 127
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."scheduled_operation" ADD CONSTRAINT "scheduled_operation_pkey" PRIMARY KEY USING INDEX "scheduled_operation_pkey";
+
+/*
+Statement 128
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
@@ -311,63 +1143,663 @@ CREATE TABLE "public"."scheduled_tasks" (
 );
 
 /*
-Statement 34
+Statement 129
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
 CREATE UNIQUE INDEX scheduled_tasks_pkey ON public.scheduled_tasks USING btree (task_name, task_instance);
 
 /*
-Statement 35
+Statement 130
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
 ALTER TABLE "public"."scheduled_tasks" ADD CONSTRAINT "scheduled_tasks_pkey" PRIMARY KEY USING INDEX "scheduled_tasks_pkey";
 
 /*
-Statement 36
+Statement 131
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
 CREATE INDEX execution_time_idx ON public.scheduled_tasks USING btree (execution_time);
 
 /*
-Statement 37
+Statement 132
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
 CREATE INDEX last_heartbeat_idx ON public.scheduled_tasks USING btree (last_heartbeat);
 
 /*
-Statement 38
+Statement 133
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
 CREATE INDEX priority_execution_time_idx ON public.scheduled_tasks USING btree (priority DESC, execution_time);
 
 /*
-Statement 39
+Statement 134
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE TABLE "public"."shop" (
+	"id" uuid NOT NULL,
+	"created_at" timestamp(6) with time zone NOT NULL,
+	"updated_at" timestamp(6) with time zone NOT NULL,
+	"version" integer NOT NULL,
+	"open" boolean NOT NULL,
+	"name" text COLLATE "pg_catalog"."default"
+);
+
+/*
+Statement 135
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX shop_pkey ON public.shop USING btree (id);
+
+/*
+Statement 136
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop" ADD CONSTRAINT "shop_pkey" PRIMARY KEY USING INDEX "shop_pkey";
+
+/*
+Statement 137
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE INDEX shop_name_trgm_idx ON public.shop USING gin (name gin_trgm_ops);
+
+/*
+Statement 138
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE TABLE "public"."shop_item" (
+	"id" uuid NOT NULL,
+	"template_instance_id" uuid,
+	"created_at" timestamp(6) with time zone NOT NULL,
+	"updated_at" timestamp(6) with time zone NOT NULL,
+	"version" integer NOT NULL,
+	"template_key" text COLLATE "pg_catalog"."default",
+	"title" text COLLATE "pg_catalog"."default",
+	"template_overrides" text[] COLLATE "pg_catalog"."default" NOT NULL
+);
+
+/*
+Statement 139
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop_item" ADD CONSTRAINT "shop_item_template_link_chk" CHECK(((template_instance_id IS NULL) = (template_key IS NULL)));
+
+/*
+Statement 140
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX shop_item_pkey ON public.shop_item USING btree (id);
+
+/*
+Statement 141
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop_item" ADD CONSTRAINT "shop_item_pkey" PRIMARY KEY USING INDEX "shop_item_pkey";
+
+/*
+Statement 142
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX shop_item_template_key_uq ON public.shop_item USING btree (template_instance_id, template_key) WHERE (template_instance_id IS NOT NULL);
+
+/*
+Statement 143
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE TABLE "public"."shop_item_expire_meta" (
+	"holder_id" uuid NOT NULL,
+	"id" uuid NOT NULL,
+	"created_at" timestamp(6) with time zone NOT NULL,
+	"updated_at" timestamp(6) with time zone NOT NULL,
+	"days" integer NOT NULL,
+	"version" integer NOT NULL
+);
+
+/*
+Statement 144
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop_item_expire_meta" ADD CONSTRAINT "fk_shop_item_expire_meta_holder_id" FOREIGN KEY (holder_id) REFERENCES shop_item(id) NOT VALID;
+
+/*
+Statement 145
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop_item_expire_meta" VALIDATE CONSTRAINT "fk_shop_item_expire_meta_holder_id";
+
+/*
+Statement 146
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX shop_item_expire_meta_holder_id_key ON public.shop_item_expire_meta USING btree (holder_id);
+
+/*
+Statement 147
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop_item_expire_meta" ADD CONSTRAINT "shop_item_expire_meta_holder_id_key" UNIQUE USING INDEX "shop_item_expire_meta_holder_id_key";
+
+/*
+Statement 148
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX shop_item_expire_meta_pkey ON public.shop_item_expire_meta USING btree (id);
+
+/*
+Statement 149
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop_item_expire_meta" ADD CONSTRAINT "shop_item_expire_meta_pkey" PRIMARY KEY USING INDEX "shop_item_expire_meta_pkey";
+
+/*
+Statement 150
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE TABLE "public"."shop_item_weapon_meta" (
+	"holder_id" uuid NOT NULL,
+	"id" uuid NOT NULL,
+	"created_at" timestamp(6) with time zone NOT NULL,
+	"updated_at" timestamp(6) with time zone NOT NULL,
+	"damage" integer NOT NULL,
+	"version" integer NOT NULL,
+	"weapon" text COLLATE "pg_catalog"."default"
+);
+
+/*
+Statement 151
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop_item_weapon_meta" ADD CONSTRAINT "fk_shop_item_weapon_meta_holder_id" FOREIGN KEY (holder_id) REFERENCES shop_item(id) NOT VALID;
+
+/*
+Statement 152
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop_item_weapon_meta" VALIDATE CONSTRAINT "fk_shop_item_weapon_meta_holder_id";
+
+/*
+Statement 153
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX shop_item_weapon_meta_holder_id_key ON public.shop_item_weapon_meta USING btree (holder_id);
+
+/*
+Statement 154
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop_item_weapon_meta" ADD CONSTRAINT "shop_item_weapon_meta_holder_id_key" UNIQUE USING INDEX "shop_item_weapon_meta_holder_id_key";
+
+/*
+Statement 155
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX shop_item_weapon_meta_pkey ON public.shop_item_weapon_meta USING btree (id);
+
+/*
+Statement 156
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop_item_weapon_meta" ADD CONSTRAINT "shop_item_weapon_meta_pkey" PRIMARY KEY USING INDEX "shop_item_weapon_meta_pkey";
+
+/*
+Statement 157
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE TABLE "public"."shop_purchase" (
+	"customer_id" uuid NOT NULL,
+	"id" uuid NOT NULL,
+	"shop_id" uuid NOT NULL,
+	"created_at" timestamp(6) with time zone NOT NULL,
+	"state_deadline" timestamp(6) with time zone,
+	"state_entered_at" timestamp(6) with time zone,
+	"updated_at" timestamp(6) with time zone NOT NULL,
+	"total" integer NOT NULL,
+	"version" integer NOT NULL,
+	"note" text COLLATE "pg_catalog"."default",
+	"state" text COLLATE "pg_catalog"."default"
+);
+
+/*
+Statement 158
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop_purchase" ADD CONSTRAINT "shop_purchase_state_check" CHECK((state = ANY (ARRAY['NEW'::text, 'PAID'::text, 'DELIVERED'::text, 'CANCELLED'::text])));
+
+/*
+Statement 159
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop_purchase" ADD CONSTRAINT "fk_shop_purchase_customer_id" FOREIGN KEY (customer_id) REFERENCES account(id) NOT VALID;
+
+/*
+Statement 160
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop_purchase" VALIDATE CONSTRAINT "fk_shop_purchase_customer_id";
+
+/*
+Statement 161
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop_purchase" ADD CONSTRAINT "fk_shop_purchase_shop_id" FOREIGN KEY (shop_id) REFERENCES shop(id) NOT VALID;
+
+/*
+Statement 162
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop_purchase" VALIDATE CONSTRAINT "fk_shop_purchase_shop_id";
+
+/*
+Statement 163
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX shop_purchase_pkey ON public.shop_purchase USING btree (id);
+
+/*
+Statement 164
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop_purchase" ADD CONSTRAINT "shop_purchase_pkey" PRIMARY KEY USING INDEX "shop_purchase_pkey";
+
+/*
+Statement 165
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE TABLE "public"."shop_purchase_error_meta" (
+	"holder_id" uuid NOT NULL,
+	"id" uuid NOT NULL,
+	"created_at" timestamp(6) with time zone NOT NULL,
+	"updated_at" timestamp(6) with time zone NOT NULL,
+	"reason_code" integer NOT NULL,
+	"version" integer NOT NULL,
+	"reason" text COLLATE "pg_catalog"."default"
+);
+
+/*
+Statement 166
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop_purchase_error_meta" ADD CONSTRAINT "fk_shop_purchase_error_meta_holder_id" FOREIGN KEY (holder_id) REFERENCES shop_purchase(id) NOT VALID;
+
+/*
+Statement 167
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop_purchase_error_meta" VALIDATE CONSTRAINT "fk_shop_purchase_error_meta_holder_id";
+
+/*
+Statement 168
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX shop_purchase_error_meta_holder_id_key ON public.shop_purchase_error_meta USING btree (holder_id);
+
+/*
+Statement 169
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop_purchase_error_meta" ADD CONSTRAINT "shop_purchase_error_meta_holder_id_key" UNIQUE USING INDEX "shop_purchase_error_meta_holder_id_key";
+
+/*
+Statement 170
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX shop_purchase_error_meta_pkey ON public.shop_purchase_error_meta USING btree (id);
+
+/*
+Statement 171
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop_purchase_error_meta" ADD CONSTRAINT "shop_purchase_error_meta_pkey" PRIMARY KEY USING INDEX "shop_purchase_error_meta_pkey";
+
+/*
+Statement 172
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE TABLE "public"."shop_tier" (
+	"id" uuid NOT NULL,
+	"shop_id" uuid NOT NULL,
+	"template_instance_id" uuid,
+	"created_at" timestamp(6) with time zone NOT NULL,
+	"updated_at" timestamp(6) with time zone NOT NULL,
+	"level" integer NOT NULL,
+	"version" integer NOT NULL,
+	"condition" text COLLATE "pg_catalog"."default",
+	"content" text COLLATE "pg_catalog"."default",
+	"template_key" text COLLATE "pg_catalog"."default",
+	"template_overrides" text[] COLLATE "pg_catalog"."default" NOT NULL
+);
+
+/*
+Statement 173
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop_tier" ADD CONSTRAINT "shop_tier_template_link_chk" CHECK(((template_instance_id IS NULL) = (template_key IS NULL)));
+
+/*
+Statement 174
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop_tier" ADD CONSTRAINT "fk_shop_tier_shop_id" FOREIGN KEY (shop_id) REFERENCES shop(id) NOT VALID;
+
+/*
+Statement 175
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop_tier" VALIDATE CONSTRAINT "fk_shop_tier_shop_id";
+
+/*
+Statement 176
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX shop_tier_pkey ON public.shop_tier USING btree (id);
+
+/*
+Statement 177
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop_tier" ADD CONSTRAINT "shop_tier_pkey" PRIMARY KEY USING INDEX "shop_tier_pkey";
+
+/*
+Statement 178
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX shop_tier_template_key_uq ON public.shop_tier USING btree (template_instance_id, template_key) WHERE (template_instance_id IS NOT NULL);
+
+/*
+Statement 179
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE TABLE "public"."state_transition_log" (
+	"author_id" uuid,
+	"entity_id" uuid,
+	"id" uuid NOT NULL,
+	"created_at" timestamp(6) with time zone NOT NULL,
+	"updated_at" timestamp(6) with time zone NOT NULL,
+	"version" integer NOT NULL,
+	"from_state" text COLLATE "pg_catalog"."default",
+	"request_id" text COLLATE "pg_catalog"."default",
+	"to_state" text COLLATE "pg_catalog"."default",
+	"event" text COLLATE "pg_catalog"."default",
+	"machine" text COLLATE "pg_catalog"."default",
+	"guards" text[] COLLATE "pg_catalog"."default"
+);
+
+/*
+Statement 180
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX state_transition_log_pkey ON public.state_transition_log USING btree (id);
+
+/*
+Statement 181
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."state_transition_log" ADD CONSTRAINT "state_transition_log_pkey" PRIMARY KEY USING INDEX "state_transition_log_pkey";
+
+/*
+Statement 182
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE TABLE "public"."template_instance" (
+	"id" uuid NOT NULL,
+	"applied_at" timestamp(6) with time zone,
+	"created_at" timestamp(6) with time zone NOT NULL,
+	"updated_at" timestamp(6) with time zone NOT NULL,
+	"applied_revision" integer,
+	"version" integer NOT NULL,
+	"status" text COLLATE "pg_catalog"."default" NOT NULL,
+	"template" text COLLATE "pg_catalog"."default" NOT NULL,
+	"excluded_keys" text[] COLLATE "pg_catalog"."default" NOT NULL,
+	"params" jsonb
+);
+
+/*
+Statement 183
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."template_instance" ADD CONSTRAINT "template_instance_status_check" CHECK((status = ANY (ARRAY['NEVER_APPLIED'::text, 'UP_TO_DATE'::text, 'STALE'::text])));
+
+/*
+Statement 184
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."template_instance" ADD CONSTRAINT "template_instance_template_check" CHECK((template = ANY (ARRAY['ShopItemKit'::text, 'ShopTierExpire'::text, 'ShopTierRepeat'::text])));
+
+/*
+Statement 185
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX template_instance_pkey ON public.template_instance USING btree (id);
+
+/*
+Statement 186
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."template_instance" ADD CONSTRAINT "template_instance_pkey" PRIMARY KEY USING INDEX "template_instance_pkey";
+
+/*
+Statement 187
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE INDEX idx_template_instance_template_status ON public.template_instance USING btree (template, status);
+
+/*
+Statement 188
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop_item" ADD CONSTRAINT "fk_shop_item_template_instance_id" FOREIGN KEY (template_instance_id) REFERENCES template_instance(id) NOT VALID;
+
+/*
+Statement 189
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop_item" VALIDATE CONSTRAINT "fk_shop_item_template_instance_id";
+
+/*
+Statement 190
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop_tier" ADD CONSTRAINT "fk_shop_tier_template_instance_id" FOREIGN KEY (template_instance_id) REFERENCES template_instance(id) NOT VALID;
+
+/*
+Statement 191
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."shop_tier" VALIDATE CONSTRAINT "fk_shop_tier_template_instance_id";
+
+/*
+Statement 192
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE TABLE "public"."template_settings" (
+	"id" uuid NOT NULL,
+	"created_at" timestamp(6) with time zone NOT NULL,
+	"updated_at" timestamp(6) with time zone NOT NULL,
+	"version" integer NOT NULL,
+	"template" text COLLATE "pg_catalog"."default" NOT NULL,
+	"data" jsonb
+);
+
+/*
+Statement 193
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."template_settings" ADD CONSTRAINT "template_settings_template_check" CHECK((template = ANY (ARRAY['ShopItemKit'::text, 'ShopTierExpire'::text, 'ShopTierRepeat'::text])));
+
+/*
+Statement 194
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX template_settings_pkey ON public.template_settings USING btree (id);
+
+/*
+Statement 195
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."template_settings" ADD CONSTRAINT "template_settings_pkey" PRIMARY KEY USING INDEX "template_settings_pkey";
+
+/*
+Statement 196
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX template_settings_template_key ON public.template_settings USING btree (template);
+
+/*
+Statement 197
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."template_settings" ADD CONSTRAINT "template_settings_template_key" UNIQUE USING INDEX "template_settings_template_key";
+
+/*
+Statement 198
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
 CREATE TABLE "public"."wallet" (
 	"id" uuid NOT NULL,
+	"created_at" timestamp(6) with time zone NOT NULL,
+	"updated_at" timestamp(6) with time zone NOT NULL,
 	"balance" integer NOT NULL,
+	"version" integer NOT NULL,
 	"settings" jsonb
 );
 
 /*
-Statement 40
+Statement 199
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
 CREATE UNIQUE INDEX wallet_pkey ON public.wallet USING btree (id);
 
 /*
-Statement 41
+Statement 200
 */
 SET SESSION statement_timeout = 3000;
 SET SESSION lock_timeout = 3000;
 ALTER TABLE "public"."wallet" ADD CONSTRAINT "wallet_pkey" PRIMARY KEY USING INDEX "wallet_pkey";
+
+/*
+Statement 201
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE TABLE "public"."warehouse" (
+	"id" uuid NOT NULL,
+	"created_at" timestamp(6) with time zone NOT NULL,
+	"updated_at" timestamp(6) with time zone NOT NULL,
+	"version" integer NOT NULL,
+	"name" text COLLATE "pg_catalog"."default"
+);
+
+/*
+Statement 202
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+CREATE UNIQUE INDEX warehouse_pkey ON public.warehouse USING btree (id);
+
+/*
+Statement 203
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."warehouse" ADD CONSTRAINT "warehouse_pkey" PRIMARY KEY USING INDEX "warehouse_pkey";
+
+/*
+Statement 204
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."parcel" ADD CONSTRAINT "fk_parcel_spare_id" FOREIGN KEY (spare_id) REFERENCES warehouse(id) NOT VALID;
+
+/*
+Statement 205
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."parcel" VALIDATE CONSTRAINT "fk_parcel_spare_id";
+
+/*
+Statement 206
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."parcel" ADD CONSTRAINT "fk_parcel_warehouse_id" FOREIGN KEY (warehouse_id) REFERENCES warehouse(id) NOT VALID;
+
+/*
+Statement 207
+*/
+SET SESSION statement_timeout = 3000;
+SET SESSION lock_timeout = 3000;
+ALTER TABLE "public"."parcel" VALIDATE CONSTRAINT "fk_parcel_warehouse_id";
 RESET statement_timeout;
 RESET lock_timeout;

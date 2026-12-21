@@ -4,6 +4,8 @@ import graphql.Directives
 import graphql.language.Definition
 import graphql.language.DirectiveDefinition
 import graphql.language.FieldDefinition
+import graphql.language.InputObjectTypeDefinition
+import graphql.language.InputValueDefinition
 import graphql.language.InterfaceTypeDefinition
 import graphql.language.NonNullType
 import graphql.language.ObjectTypeDefinition
@@ -75,6 +77,7 @@ internal object SchemaAssembler {
         if (problems.isNotEmpty()) throw SpCoreAnalysisException(problems.joinToString("\n"))
 
         generated += errorInterfaces()
+        checkMutationArguments(mutation.fields, (others + generated).filter { it is InputObjectTypeDefinition && it !is SDLExtensionDefinition }.map { (it as InputObjectTypeDefinition).name }.toSet(), problems)
         for (type in usedErrors) {
             val info = errors.values.first { it.type == type }
             if (type in typeNames) problems += "Error type '$type' (${info.className}) clashes with a type declared in the schema fragments"
@@ -181,6 +184,27 @@ internal object SchemaAssembler {
             }
         }
         for (h in handlers) if (h.entry.field !in declared) problems += "Handler ${h.entry.method.key} maps to Mutation.${h.entry.field}, which is not declared in the schema"
+    }
+
+    /**
+     * A mutation takes nothing or one `input: <InputObject>!`. Only `update*` may address the record by `id` (or `<holder>Id`) and
+     * `expectedVersion` next to its `input`.
+     */
+    private fun checkMutationArguments(fields: List<FieldDefinition>, inputTypes: Set<String>, problems: MutableList<String>) {
+        fun typeOf(arg: InputValueDefinition): TypeName? = (arg.type as? NonNullType)?.type as? TypeName
+        fun isInput(arg: InputValueDefinition) = arg.name == "input" && typeOf(arg)?.name in inputTypes
+        fun isId(arg: InputValueDefinition) = (arg.name == "id" || arg.name.endsWith("Id")) && typeOf(arg)?.name == "ID"
+        fun isVersion(arg: InputValueDefinition) = arg.name == "expectedVersion" && ((arg.type as? NonNullType)?.type ?: arg.type).let { it is TypeName && it.name == "Int" }
+        for (field in fields) {
+            val args = field.inputValueDefinitions
+            if (args.isEmpty() || (args.size == 1 && isInput(args.single()))) continue
+            val update = field.name.startsWith("update") && args.count(::isInput) == 1 && args.count(::isId) == 1 && args.count(::isVersion) <= 1 &&
+                args.all { isInput(it) || isId(it) || isVersion(it) }
+            if (!update) {
+                problems += "Mutation.${field.name}(${args.joinToString { it.name }}) breaks the argument contract: a mutation takes no arguments or a single 'input: <InputObject>!'; " +
+                    "only update* mutations may also take an id (or <holder>Id: ID!) and expectedVersion: Int next to their input"
+            }
+        }
     }
 
     private fun rewrite(

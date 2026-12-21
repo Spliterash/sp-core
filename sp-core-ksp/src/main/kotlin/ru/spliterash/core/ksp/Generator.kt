@@ -90,10 +90,10 @@ object Generator {
         return b.toString()
     }
 
-    private fun pathsClass(fqn: String) = prefix(fqn) + simple(fqn) + "_Paths"
+    private fun pathsClass(fqn: String) = prefix(fqn) + simple(fqn) + "PathBuilder"
 
     private fun paths(e: EntityModel, s: String): String {
-        val b = StringBuilder("open class ${s}_Paths<R : Any>(private val prefix: List<String>, private val self: (R) -> ${e.fqn}) {\n")
+        val b = StringBuilder("open class ${s}PathBuilder<R : Any>(private val prefix: List<String>, private val self: (R) -> ${e.fqn}) {\n")
         for (f in e.fields) {
             val t = f.type
             when {
@@ -104,20 +104,30 @@ object Generator {
                 t.kind != Kind.ENTITY -> b.append("    val ${f.name}: $AN.ApiPath<R, ${t.kotlin}> = $AN.ApiPath(prefix + \"${f.name}\") { self(it).${f.name} }\n")
             }
         }
-        b.append("}\n\n/** The typed paths of $s: `${s}_.name`. */\nobject ${s}_ : ${s}_Paths<${e.fqn}>(emptyList(), { it })\n\n")
+        b.append("}\n\n/** The typed paths of $s: `${s}Paths.name`. */\nobject ${s}Paths : ${s}PathBuilder<${e.fqn}>(emptyList(), { it })\n\n")
         return b.toString()
     }
 
     private fun inputClasses(e: EntityModel, s: String, inputs: List<FieldModel>): String {
         val b = StringBuilder()
+        val createExtra = e.extras.firstOrNull { it.mutation == "CREATE" }
+        val updateExtra = e.extras.firstOrNull { it.mutation == "UPDATE" }
+        val deleteExtra = e.extras.firstOrNull { it.mutation == "DELETE" }
         if ("CREATE" in e.mutations) {
             b.append("class Create${s}Input(\n")
             for (f in inputs) b.append("    val ${f.name}: ${if (f.required) inputType(f) else patchType(f)},\n")
+            if (createExtra != null) b.append("    val extra: ${createExtra.fqn},\n")
             b.append(")\n\n")
         }
         if ("UPDATE" in e.mutations) {
             b.append("class Update${s}Input(\n")
             for (f in inputs) b.append("    val ${f.name}: ${patchType(f)} = $AN.Patch.Absent,\n")
+            if (updateExtra != null) b.append("    val extra: ${updateExtra.fqn},\n")
+            b.append(")\n\n")
+        }
+        if ("DELETE" in e.mutations) {
+            b.append("class Delete${s}Input(\n    val id: java.util.UUID,\n    val expectedVersion: Int? = null,\n")
+            if (deleteExtra != null) b.append("    val extra: ${deleteExtra.fqn},\n")
             b.append(")\n\n")
         }
         return b.toString()
@@ -139,8 +149,34 @@ object Generator {
         return b.toString()
     }
 
+    private fun decodeExtraVars(extra: ExtraModel): String = buildString {
+        for (f in extra.fields) {
+            val path = "listOf(\"${f.name}\")"
+            when {
+                f.required -> append("        val __x_${f.name} = $RT.Decode.required(args, \"${f.name}\", $path, v, ${converter(f.type)})\n")
+                f.type.nullable -> append("        val __x_${f.name} = $RT.Decode.patch(args, \"${f.name}\", $path, true, v, ${converter(f.type)})\n")
+                else -> append("        val __x_${f.name} = $RT.Decode.patchNotNull(args, \"${f.name}\", $path, v, ${converter(f.type)})\n")
+            }
+        }
+    }
+
+    private fun buildExtraValue(extra: ExtraModel): String {
+        val required = extra.fields.filter { !it.hasDefault }.joinToString { f ->
+            if (f.required) "${f.name} = __x_${f.name}!!" else "${f.name} = (__x_${f.name} as? $AN.Patch.Set)?.value"
+        }
+        val defaulted = extra.fields.filter { it.hasDefault }
+        if (defaulted.isEmpty()) return "        val __extra = ${extra.fqn}($required)\n"
+        val copies = defaulted.joinToString(", ") { f ->
+            "${f.name} = run { val p = __x_${f.name}; if (p is $AN.Patch.Set) p.value else __base.${f.name} }"
+        }
+        return "        val __base = ${extra.fqn}($required)\n        val __extra = __base.copy($copies)\n"
+    }
+
     private fun codecs(e: EntityModel, s: String, inputs: List<FieldModel>): String {
         val b = StringBuilder("object ${s}Inputs {\n")
+        val createExtra = e.extras.firstOrNull { it.mutation == "CREATE" }
+        val updateExtra = e.extras.firstOrNull { it.mutation == "UPDATE" }
+        val deleteExtra = e.extras.firstOrNull { it.mutation == "DELETE" }
         fun path(f: FieldModel) = "listOf(\"${inputName(f)}\")"
         if ("CREATE" in e.mutations) {
             b.append("    fun decodeCreate(args: Map<String, Any?>, v: $RT.Violations): Create${s}Input? {\n        val before = v.size\n")
@@ -148,7 +184,11 @@ object Generator {
                 if (f.required) b.append("        val ${f.name} = $RT.Decode.required(args, \"${inputName(f)}\", ${path(f)}, v, ${converter(f.type)})\n")
                 else b.append("        val ${f.name} = ${decodePatch(f, "args", path(f))}\n")
             }
-            b.append("        if (v.size != before) return null\n        return Create${s}Input(${inputs.joinToString { if (it.required) "${it.name}!!" else it.name }})\n    }\n\n")
+            if (createExtra != null) b.append(decodeExtraVars(createExtra))
+            b.append("        if (v.size != before) return null\n")
+            if (createExtra != null) b.append(buildExtraValue(createExtra))
+            val createArgs = inputs.map { if (it.required) "${it.name}!!" else it.name } + listOfNotNull(createExtra?.let { "__extra" })
+            b.append("        return Create${s}Input(${createArgs.joinToString()})\n    }\n\n")
             b.append("    fun applyCreate(input: Create${s}Input, e: ${e.fqn}, em: jakarta.persistence.EntityManager) {\n")
             for (f in inputs) b.append(if (f.required) "        e.${f.name} = ${value(f, "input.${f.name}")}\n" else assignPatch(f))
             b.append("    }\n\n")
@@ -156,28 +196,61 @@ object Generator {
         if ("UPDATE" in e.mutations) {
             b.append("    fun decodeUpdate(args: Map<String, Any?>, v: $RT.Violations): Update${s}Input? {\n        val before = v.size\n")
             for (f in inputs) b.append("        val ${f.name} = ${decodePatch(f, "args", path(f))}\n")
-            b.append("        if (v.size != before) return null\n        return Update${s}Input(${inputs.joinToString { it.name }})\n    }\n\n")
+            if (updateExtra != null) b.append(decodeExtraVars(updateExtra))
+            b.append("        if (v.size != before) return null\n")
+            if (updateExtra != null) b.append(buildExtraValue(updateExtra))
+            val updateArgs = inputs.map { it.name } + listOfNotNull(updateExtra?.let { "__extra" })
+            b.append("        return Update${s}Input(${updateArgs.joinToString()})\n    }\n\n")
             b.append("    fun applyUpdate(input: Update${s}Input, e: ${e.fqn}, em: jakarta.persistence.EntityManager) {\n")
             for (f in inputs) b.append(assignPatch(f))
             b.append("    }\n\n")
         }
-        b.append(refsFunction(e, s, inputs, "Create", "CREATE" in e.mutations))
-        b.append(refsFunction(e, s, inputs, "Update", "UPDATE" in e.mutations))
+        if ("DELETE" in e.mutations) {
+            b.append("    fun decodeDelete(id: java.util.UUID, expectedVersion: Int?, args: Map<String, Any?>, v: $RT.Violations): Delete${s}Input? {\n")
+            if (deleteExtra == null) {
+                b.append("        return Delete${s}Input(id, expectedVersion)\n    }\n\n")
+            } else {
+                b.append("        val before = v.size\n")
+                b.append(decodeExtraVars(deleteExtra))
+                b.append("        if (v.size != before) return null\n")
+                b.append(buildExtraValue(deleteExtra))
+                b.append("        return Delete${s}Input(id, expectedVersion, __extra)\n    }\n\n")
+            }
+        }
+        b.append(refsFunction(e, s, inputs, "Create", "CREATE" in e.mutations, createExtra))
+        b.append(refsFunction(e, s, inputs, "Update", "UPDATE" in e.mutations, updateExtra))
+        if ("DELETE" in e.mutations && deleteExtra != null) b.append(deleteRefsFunction(s, deleteExtra))
         b.append("}\n\n")
         return b.toString()
     }
 
     /** The references a create or update input carries; the runtime checks that the caller may read each target. */
-    private fun refsFunction(e: EntityModel, s: String, inputs: List<FieldModel>, kind: String, enabled: Boolean): String {
+    private fun refsFunction(e: EntityModel, s: String, inputs: List<FieldModel>, kind: String, enabled: Boolean, extra: ExtraModel?): String {
         if (!enabled) return ""
         val refs = inputs.filter { it.type.kind == Kind.ENTITY && !it.type.list }
+        val extraRefs = extra?.fields.orEmpty().filter { it.refTarget != null }
         val b = StringBuilder("    fun ${kind.lowercase()}Refs(input: ${kind}${s}Input): List<$RT.InputRef> {\n        val out = ArrayList<$RT.InputRef>()\n")
         for (f in refs) {
             val path = "listOf(\"${inputName(f)}\")"
             if (kind == "Create" && f.required) b.append("        out += $RT.InputRef(\"${f.type.name}\", input.${f.name}, $path)\n")
             else b.append("        run { val p = input.${f.name}; if (p is $AN.Patch.Set) p.value?.let { out += $RT.InputRef(\"${f.type.name}\", it, $path) } }\n")
         }
+        appendExtraRefs(b, extraRefs)
         return b.append("        return out\n    }\n\n").toString()
+    }
+
+    private fun deleteRefsFunction(s: String, extra: ExtraModel): String {
+        val b = StringBuilder("    fun deleteRefs(input: Delete${s}Input): List<$RT.InputRef> {\n        val out = ArrayList<$RT.InputRef>()\n")
+        appendExtraRefs(b, extra.fields.filter { it.refTarget != null })
+        return b.append("        return out\n    }\n\n").toString()
+    }
+
+    private fun appendExtraRefs(b: StringBuilder, extraRefs: List<ExtraFieldModel>) {
+        for (f in extraRefs) {
+            val q = if (f.type.nullable) "?" else ""
+            if (f.type.list) b.append("        input.extra.${f.name}$q.forEachIndexed { i, it -> out += $RT.InputRef(\"${f.refTarget}\", it, listOf(\"${f.name}\", i.toString())) }\n")
+            else b.append("        input.extra.${f.name}$q.let { out += $RT.InputRef(\"${f.refTarget}\", it, listOf(\"${f.name}\")) }\n")
+        }
     }
 
     /** The entity-side value for an input value [v]: a reference is the proxy of the id, nothing is loaded. */
@@ -199,7 +272,7 @@ object Generator {
     }
 
     private fun apiField(f: FieldModel, owner: String) =
-        "$RT.ApiField<$owner>(\"${f.name}\", $RT.ApiKind.${f.type.kind.name}, \"${f.type.name}\", ${f.type.nullable}, ${f.type.list}, ${f.input}, ${f.restricted}) { it.${f.name} }"
+        "$RT.ApiField<$owner>(\"${f.name}\", $RT.ApiKind.${f.type.kind.name}, \"${f.type.name}\", ${f.type.nullable}, ${f.type.list}, ${f.input}, ${f.restrictedRead}) { it.${f.name} }"
 
     // ---- crud
 
@@ -208,74 +281,120 @@ object Generator {
         if (e.mutations.isEmpty()) return references(e, s, json)
         val type = "\"${e.name}\""
         val perms = "${s}Permissions"
+        val hookFqns = listOfNotNull(e.hooks, e.createHooks, e.updateHooks, e.deleteHooks).distinct()
+        val hookParam = hookFqns.withIndex().associate { (i, fqn) -> fqn to if (i == 0) "hooks" else "hooks$i" }
+        val cHooks = e.createHooks?.let(hookParam::getValue)
+        val uHooks = e.updateHooks?.let(hookParam::getValue)
+        val dHooks = e.deleteHooks?.let(hookParam::getValue)
+        val baseHooks = e.hooks?.let(hookParam::getValue)
+        val createExtra = e.extras.firstOrNull { it.mutation == "CREATE" }
+        val updateExtra = e.extras.firstOrNull { it.mutation == "UPDATE" }
+        val deleteExtra = e.extras.firstOrNull { it.mutation == "DELETE" }
         val deps = buildList {
             add("private val support: ru.spliterash.core.graphql.MutationSupport")
             add("override val descriptor: ${s}ApiDescriptor")
             e.rules?.let { add("private val rules: $it") }
-            e.hooks?.let { add("private val hooks: $it") }
+            for (fqn in hookFqns) add("private val ${hookParam.getValue(fqn)}: $fqn")
             if (e.templated != null) add("private val templates: ru.spliterash.core.templates.OverrideTracker")
         }
         val refFields = e.fields.filter { collectRefs(it.type, json).isNotEmpty() }
         val checkRefs = if (refFields.isEmpty()) "" else "            support.checkReferences($type, entity, violations, ${s}References.collect(entity))\n"
         val rulesCall = if (e.rules != null) "            violations.addAll(rules.violations(entity))\n" else ""
-        fun hook(name: String, args: String, indent: String = "        ") = if (e.hooks != null) "$indent" + "hooks.$name($args)\n" else ""
-        val restricted = e.fields.filter { it.input && it.restricted }
+        val restricted = e.fields.filter { it.input && it.restrictedWrite }
         /** A closed field the client sent needs its own write grant, on the state the entity has when the check runs. */
         fun writeChecks(inputName: String, indent: String, optionalInput: Boolean, create: Boolean = false) = restricted.joinToString("") { f ->
             val permission = "$perms.Fields.${f.name.replaceFirstChar { it.uppercase() }}.Write"
             val sent = if (create && f.required) "true" else "$inputName.${f.name} is $AN.Patch.Set"
             "${indent}if (${if (optionalInput) "$inputName != null && " else ""}${sent}) support.check($permission, entity)\n"
         }
-        val tx = ""
+        fun extraWriteChecks(extra: ExtraModel?, indent: String) = extra?.fields.orEmpty().filter { it.restrictedWrite }.joinToString("") { f ->
+            val permission = "$perms.Fields.${f.name.replaceFirstChar { it.uppercase() }}.Write"
+            if (f.required) "${indent}support.check($permission, entity)\n"
+            else "${indent}if (\"${f.name}\" in args) support.check($permission, entity)\n"
+        }
         val b = StringBuilder("@org.springframework.stereotype.Component\nclass ${s}CrudMutations(\n${deps.joinToString(",\n") { "    $it" }},\n) : $RT.CrudOperations<${e.fqn}> {\n")
         if ("CREATE" in e.mutations) {
-            b.append(tx).append("    override fun create(args: Map<String, Any?>): Any {\n")
+            b.append("    override fun create(args: Map<String, Any?>): Any {\n")
             b.append("        support.requireGrant($perms.Create)\n        val violations = $RT.Violations()\n        val input = ${s}Inputs.decodeCreate(args, violations)\n        val entity = ${e.fqn}()\n")
-            b.append("        if (input != null) {\n            ${s}Inputs.applyCreate(input, entity, support.entityManager)\n            support.check($perms.Create, entity)\n")
+            b.append("        if (input != null) {\n")
+            if (cHooks != null) b.append("            $cHooks.beforeApplyCreate(entity, input)\n")
+            b.append("            ${s}Inputs.applyCreate(input, entity, support.entityManager)\n            support.check($perms.Create, entity)\n")
             b.append(writeChecks("input", "            ", false, create = true))
+            b.append(extraWriteChecks(createExtra, "            "))
             b.append("            support.requireReadable(${s}Inputs.createRefs(input), violations)\n        }\n")
             b.append("        if (violations.isEmpty) {\n$rulesCall$checkRefs        }\n        support.requireValid(violations)\n")
-            b.append(hook("beforeCreate", "entity")).append("        support.persist(entity)\n").append(hook("afterCreate", "entity")).append("        return entity\n    }\n\n")
+            if (cHooks != null) b.append("        $cHooks.beforeCreate(entity, input!!)\n") else if (baseHooks != null) b.append("        $baseHooks.beforeCreate(entity)\n")
+            b.append("        support.persist(entity)\n")
+            if (cHooks != null) b.append("        $cHooks.afterCreate(entity, input!!)\n") else if (baseHooks != null) b.append("        $baseHooks.afterCreate(entity)\n")
+            b.append("        return entity\n    }\n\n")
         }
         if ("UPDATE" in e.mutations) {
-            b.append(tx).append("    override fun update(id: java.util.UUID, expectedVersion: Int, args: Map<String, Any?>): Any {\n")
-            b.append("        support.requireGrant($perms.Update)\n        val entity = support.load(${e.fqn}::class.java, $type, id)\n        support.check($perms.Update, entity)\n")
-            b.append("        support.checkVersion($type, id, entity.version, expectedVersion)\n        val before = ${s}Snapshot.of(entity)\n")
+            b.append("    override fun update(id: java.util.UUID, expectedVersion: Int?, args: Map<String, Any?>): Any {\n")
+            b.append("        support.requireGrant($perms.Update)\n")
             b.append("        val violations = $RT.Violations()\n        val input = ${s}Inputs.decodeUpdate(args, violations)\n")
+            if (uHooks != null) b.append("        if (input != null) $uHooks.beforeLoadUpdate(id, input)\n")
+            b.append("        val entity = support.load(${e.fqn}::class.java, $type, id)\n        support.check($perms.Update, entity)\n")
+            b.append("        support.checkVersion($type, id, entity.version, expectedVersion)\n        val before = ${s}Snapshot.of(entity)\n        val previous = support.snapshot(entity)\n")
             b.append(writeChecks("input", "        ", true))
-            b.append("        if (input != null) {\n            ${s}Inputs.applyUpdate(input, entity, support.entityManager)\n            support.requireReadable(${s}Inputs.updateRefs(input), violations)\n            support.check($perms.Update, entity)\n        }\n")
+            b.append(extraWriteChecks(updateExtra, "        "))
+            b.append("        if (input != null) {\n")
+            if (uHooks != null) b.append("            $uHooks.beforeApplyUpdate(entity, input)\n")
+            b.append("            ${s}Inputs.applyUpdate(input, entity, support.entityManager)\n            support.requireReadable(${s}Inputs.updateRefs(input), violations)\n            support.check($perms.Update, entity)\n        }\n")
             b.append("        if (violations.isEmpty) {\n$rulesCall$checkRefs        }\n        support.requireValid(violations)\n")
-            b.append(hook("beforeUpdate", "entity, before")).append(if (e.templated != null) "        templates.updated(entity, before.changedFields(entity))\n" else "").append("        support.flush()\n").append(hook("afterUpdate", "entity, before")).append("        return entity\n    }\n\n")
+            if (uHooks != null) b.append("        $uHooks.beforeUpdate(entity, before, input!!)\n") else if (baseHooks != null) b.append("        $baseHooks.beforeUpdate(entity, before)\n")
+            if (e.templated != null) b.append("        templates.updated(entity, before.changedFields(entity))\n")
+            b.append("        support.flush()\n        support.updated(entity, previous)\n")
+            if (uHooks != null) b.append("        $uHooks.afterUpdate(entity, before, input!!)\n") else if (baseHooks != null) b.append("        $baseHooks.afterUpdate(entity, before)\n")
+            b.append("        return entity\n    }\n\n")
         }
         if ("DELETE" in e.mutations) {
-            b.append(tx).append("    override fun delete(id: java.util.UUID, expectedVersion: Int): Any {\n")
-            b.append("        support.requireGrant($perms.Delete)\n        val entity = support.load(${e.fqn}::class.java, $type, id)\n        support.check($perms.Delete, entity)\n")
+            b.append("    override fun delete(id: java.util.UUID, expectedVersion: Int?, args: Map<String, Any?>): Any {\n")
+            b.append("        support.requireGrant($perms.Delete)\n")
+            val decodeDelete = dHooks != null || deleteExtra != null
+            if (decodeDelete) b.append("        val violations = $RT.Violations()\n        val input = ${s}Inputs.decodeDelete(id, expectedVersion, args, violations)\n")
+            if (dHooks != null) b.append("        if (input != null) $dHooks.beforeLoadDelete(id, input)\n")
+            b.append("        val entity = support.load(${e.fqn}::class.java, $type, id)\n        support.check($perms.Delete, entity)\n")
             b.append("        support.checkVersion($type, id, entity.version, expectedVersion)\n")
-            b.append(hook("beforeDelete", "entity"))
+            b.append(extraWriteChecks(deleteExtra, "        "))
+            if (deleteExtra != null) b.append("        if (input != null) support.requireReadable(${s}Inputs.deleteRefs(input), violations)\n")
+            if (decodeDelete) b.append("        support.requireValid(violations)\n")
+            if (dHooks != null) b.append("        $dHooks.beforeDelete(entity, input!!)\n") else if (baseHooks != null) b.append("        $baseHooks.beforeDelete(entity)\n")
             if (e.templated != null) b.append("        templates.deleted(entity)\n")
             b.append(if (hasIncoming) "        support.removeReferenced($type, entity)\n" else "        support.remove(entity)\n")
-            b.append(hook("afterDelete", "entity")).append("        return $RT.DeletedResult(id)\n    }\n\n")
+            if (dHooks != null) b.append("        $dHooks.afterDelete(entity, input!!)\n") else if (baseHooks != null) b.append("        $baseHooks.afterDelete(entity)\n")
+            b.append("        return $RT.DeletedResult(id)\n    }\n\n")
         }
         if (e.bulk) {
-            b.append(tx).append("    override fun bulkUpdate(items: List<$RT.BulkItemRef>, args: Map<String, Any?>): Any {\n")
+            b.append("    override fun bulkUpdate(items: List<$RT.BulkItemRef>, args: Map<String, Any?>): Any {\n")
             b.append("        support.requireGrant($perms.Update)\n        support.checkBulkSize(items)\n        val violations = $RT.Violations()\n        val input = ${s}Inputs.decodeUpdate(args, violations)\n        support.requireValid(violations)\n")
-            b.append("        val failures = ArrayList<$AN.BulkItemFailure>()\n        val changed = ArrayList<Pair<${e.fqn}, ${s}Snapshot>>()\n        for (item in items) {\n            try {\n")
+            b.append("        val failures = ArrayList<$AN.BulkItemFailure>()\n        val changed = ArrayList<Pair<${e.fqn}, ${s}Snapshot>>()\n        val previous = ArrayList<${e.fqn}?>()\n        for (item in items) {\n            try {\n")
             b.append("                val entity = support.load(${e.fqn}::class.java, $type, item.id)\n                support.check($perms.Update, entity)\n")
-            b.append("                support.checkVersion($type, item.id, entity.version, item.expectedVersion)\n                val before = ${s}Snapshot.of(entity)\n")
+            b.append("                support.checkVersion($type, item.id, entity.version, item.expectedVersion)\n                val before = ${s}Snapshot.of(entity)\n                val state = support.snapshot(entity)\n")
             b.append(writeChecks("input!!", "                ", false).replace("input!! != null && ", ""))
+            b.append(extraWriteChecks(updateExtra, "                "))
+            if (uHooks != null) b.append("                $uHooks.beforeApplyUpdate(entity, input!!)\n")
             b.append("                ${s}Inputs.applyUpdate(input!!, entity, support.entityManager)\n                val itemViolations = $RT.Violations()\n")
             b.append("                support.requireReadable(${s}Inputs.updateRefs(input), itemViolations)\n                support.check($perms.Update, entity)\n")
             if (e.rules != null) b.append("                itemViolations.addAll(rules.violations(entity))\n")
-            b.append("                support.requireValid(itemViolations)\n                changed += entity to before\n")
+            b.append("                support.requireValid(itemViolations)\n                changed += entity to before\n                previous += state\n")
             b.append("            } catch (error: $AN.ApiException) {\n                failures += $AN.BulkItemFailure(item.id, error)\n            }\n        }\n        support.requireNoFailures(failures)\n")
-            if (e.hooks != null) b.append("        for ((entity, before) in changed) hooks.beforeUpdate(entity, before)\n")
+            if (uHooks != null) b.append("        for ((entity, before) in changed) $uHooks.beforeUpdate(entity, before, input!!)\n")
+            else if (baseHooks != null) b.append("        for ((entity, before) in changed) $baseHooks.beforeUpdate(entity, before)\n")
             if (e.templated != null) b.append("        for ((entity, before) in changed) templates.updated(entity, before.changedFields(entity))\n")
-            b.append("        support.flush()\n")
-            if (e.hooks != null) b.append("        for ((entity, before) in changed) hooks.afterUpdate(entity, before)\n")
+            b.append("        support.flush()\n        changed.forEachIndexed { i, (entity, _) -> support.updated(entity, previous[i]) }\n")
+            if (uHooks != null) b.append("        for ((entity, before) in changed) $uHooks.afterUpdate(entity, before, input!!)\n")
+            else if (baseHooks != null) b.append("        for ((entity, before) in changed) $baseHooks.afterUpdate(entity, before)\n")
             b.append("        return $RT.BulkResult(\"${e.name}BulkUpdated\", changed.map { it.first })\n    }\n\n")
         }
         b.append("}\n\n").append(references(e, s, json))
         return b.toString()
+    }
+
+    fun securityPredicateRegistration(p: SecurityPredicateModel): String {
+        val s = simple(p.fqn)
+        return header(p.fqn) +
+            "@org.springframework.stereotype.Component\n" +
+            "class ${s}Registration(predicate: ${p.fqn}) : ru.spliterash.core.security.policy.SecurityPredicateRegistration(\"${p.entity}\", \"${p.name}\", predicate)\n"
     }
 
     private fun collectRefs(t: TypeRef, json: Map<String, JsonModel>, seen: Set<String> = emptySet()): List<String> {
@@ -418,8 +537,18 @@ object Generator {
 
     // ---- actions and custom connections
 
-    /** The GraphQL scalar wrapper of an action result: `IntValue`, `StringValue`… */
-    fun scalarValueType(t: TypeRef) = (if (t.kind == Kind.ENUM) t.name else t.name) + "Value"
+    /** The GraphQL scalar name inside `ScalarValue` (ApiWiring appends `Value`): `Int`, `String`, `Boolean`… */
+    fun scalarValueType(t: TypeRef) = when (t.kind) {
+        Kind.STRING -> "String"
+        Kind.INT -> "Int"
+        Kind.LONG -> "Long"
+        Kind.DOUBLE -> "Float"
+        Kind.BOOLEAN -> "Boolean"
+        Kind.ID -> "ID"
+        Kind.INSTANT -> "Instant"
+        Kind.DURATION -> "Duration"
+        else -> t.name
+    }
 
     fun actionOwner(ownerFqn: String, actions: List<ActionModel>, entities: Map<String, String>, entityClasses: Map<String, String> = emptyMap()): String {
         val s = simple(ownerFqn)
@@ -447,7 +576,8 @@ object Generator {
             }
         b.append("        val violations = $RT.Violations()\n")
             for (p in a.params) {
-                val path = "listOf(\"${p.name}\")"
+                // The fields of a flattened `input` are the fields of the entity input itself.
+                val path = if (a.inputMode == "ENTITY_FLATTENED_INPUT") "emptyList<String>()" else "listOf(\"${p.name}\")"
                 if (p.type.nullable) b.append("        val ${p.name} = ($RT.Decode.patch(args, \"${p.name}\", $path, true, violations, ${converter(p.type)}) as? $AN.Patch.Set<${p.type.copy(nullable = false).kotlin}?>)?.value\n")
                 else b.append("        val ${p.name} = $RT.Decode.required(args, \"${p.name}\", $path, violations, ${converter(p.type)})\n")
             }
@@ -463,7 +593,7 @@ object Generator {
         }
         b.append("    override val operations: List<$RT.ActionOperation> = listOf(\n")
         for (a in actions) {
-            b.append("        object : $RT.ActionOperation(\"${actionField(a)}\", ${a.entity?.let { "\"$it\"" } ?: "null"}, ${a.transactional}) {\n            override fun invoke(id: java.util.UUID?, expectedVersion: Int?, args: Map<String, Any?>): Any = ${a.function}(${if (a.entity != null) "id!!" else "id"}, expectedVersion, args)\n        },\n")
+            b.append("        object : $RT.ActionOperation(\"${actionField(a)}\", ${a.entity?.let { "\"$it\"" } ?: "null"}, ${a.transactional}, $RT.ActionInputMode.${a.inputMode}) {\n            override fun invoke(id: java.util.UUID?, expectedVersion: Int?, args: Map<String, Any?>): Any = ${a.function}(${if (a.entity != null) "id!!" else "id"}, expectedVersion, args)\n        },\n")
         }
         b.append("    )\n}\n")
         return b.toString()
@@ -478,7 +608,7 @@ object Generator {
         b.append("@org.springframework.stereotype.Component\nclass ${s}Connections(private val impl: $ownerFqn) : $RT.CustomConnectionProvider {\n    override val connections = listOf(\n")
         for (c in list) {
             val parent = entities.getValue(c.parent)
-            b.append("        $RT.CustomConnection(\"${c.parent}\", \"${c.name}\", \"${c.child}\") { parents -> impl.${c.function}(parents as List<$parent>) as Map<java.util.UUID, List<Any>> },\n")
+            b.append("        $RT.CustomConnection(\"${c.parent}\", \"${c.name}\", \"${c.child}\", ${c.restricted}) { parents -> impl.${c.function}(parents as List<$parent>) as Map<java.util.UUID, List<Any>> },\n")
         }
         b.append("    )\n}\n")
         return b.toString()

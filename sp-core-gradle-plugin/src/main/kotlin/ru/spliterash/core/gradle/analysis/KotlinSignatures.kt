@@ -9,12 +9,6 @@ import kotlin.metadata.isNullable
 import kotlin.metadata.jvm.KotlinClassMetadata
 import kotlin.metadata.jvm.signature
 
-/** A Kotlin type from the metadata of a class: the class name with dots (`a.Outer.Inner`), nullability and type arguments. */
-internal class KType(val className: String, val nullable: Boolean, val arguments: List<KType>)
-
-/** The Kotlin signature of a function: the types the JVM descriptor has erased (nullability, generics). */
-internal class KFunction(val name: String, val parameters: List<Pair<String, KType>>, val returnType: KType)
-
 /** Reads `@kotlin.Metadata` of compiled classes with kotlin-metadata-jvm. */
 internal object KotlinSignatures {
     private val cache = java.util.WeakHashMap<ClassNode, Map<String, KFunction>>()

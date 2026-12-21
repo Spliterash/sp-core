@@ -84,7 +84,7 @@ class ConstraintCatalogTest : ApiTest() {
 
         val category = category("used")
         graphql.execute(createProduct, mapOf("i" to mapOf("title" to "y", "categoryId" to category)))
-        val delete = graphql.execute("mutation { deleteProductCategory(id: \"$category\", expectedVersion: 0) { __typename } }")
+        val delete = graphql.execute("mutation { deleteProductCategory(input: { id: \"$category\", expectedVersion: 0 }) { __typename } }")
         assertThat(delete.get("deleteProductCategory.__typename")).isEqualTo("HasReferences")
     }
 

@@ -1,15 +1,5 @@
 package ru.spliterash.core.gradle.analysis
 
-/** [searchIndexes] is static SQL for pg-schema-diff: the trigram indexes the `search` filter and the global search need. */
-internal class PipelineOutput(val schema: String, val manifest: String, val warnings: List<String>, val report: String = "", val searchIndexes: String = "")
-
-/** Where the roles are and which of the analysed artifacts is the application itself (the only one that is checked for forbidden annotations). */
-internal class RolesInput(val directory: java.io.File?, val project: String?) {
-    companion object {
-        val NONE = RolesInput(null, null)
-    }
-}
-
 /** The whole step 2: index check, call graph analysis, error naming, schema assembly and manifest. */
 internal object SchemaPipeline {
     fun run(scope: Scope, version: String, roles: RolesInput = RolesInput.NONE, stateMachines: String? = null): PipelineOutput {

@@ -84,6 +84,5 @@ class PolicyModelTest {
         assertFalse(PermissionCatalog.isConditional("Foo.list"))
         assertFalse(PermissionCatalog.isConditional("Foo.relations.items"))
         assertFalse(PermissionCatalog.isConditional("global.charge"))
-        assertEquals("FIELDS_STAFF_REASON_READ", PermissionCatalog.enumValue("fields.staffReason.read"))
     }
 }

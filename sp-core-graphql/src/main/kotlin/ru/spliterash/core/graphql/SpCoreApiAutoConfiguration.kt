@@ -1,5 +1,7 @@
 package ru.spliterash.core.graphql
 
+import org.springframework.context.annotation.Role
+import org.springframework.beans.factory.config.BeanDefinition
 import jakarta.persistence.EntityManager
 import jakarta.persistence.EntityManagerFactory
 import org.springframework.beans.factory.ObjectProvider
@@ -19,6 +21,7 @@ import org.springframework.graphql.execution.RuntimeWiringConfigurer
 import ru.spliterash.core.data.concurrency.ConstraintViolationResolver
 import ru.spliterash.core.data.concurrency.MutationTransaction
 import ru.spliterash.core.data.config.SpCoreConcurrencyAutoConfiguration
+import ru.spliterash.core.data.config.SpCoreProperties
 import ru.spliterash.core.data.read.ReadTransactions
 import ru.spliterash.core.graphql.api.ActionProvider
 import ru.spliterash.core.graphql.api.ApiDescriptor
@@ -66,8 +69,14 @@ class SpCoreApiAutoConfiguration {
         ReferenceGroups(entityManager, { registry.getObject() }, policy)
 
     @Bean
-    fun spCoreMutationSupport(entityManager: EntityManager, policy: AccessPolicy, registry: ObjectProvider<ApiRegistry>, groups: ReferenceGroups, properties: ApiProperties) =
-        MutationSupport(entityManager, policy, { registry.getObject() }, groups, properties)
+    fun spCoreMutationSupport(
+        entityManager: EntityManager,
+        policy: AccessPolicy,
+        registry: ObjectProvider<ApiRegistry>,
+        groups: ReferenceGroups,
+        properties: ApiProperties,
+        events: ObjectProvider<ru.spliterash.core.data.events.EntityEvents>,
+    ) = MutationSupport(entityManager, policy, { registry.getObject() }, groups, properties, events.ifAvailable)
 
     @Bean
     fun spCoreApiErrorMapper(registry: ObjectProvider<ApiRegistry>, reads: ReadTransactions, entityManager: EntityManager) =
@@ -82,8 +91,20 @@ class SpCoreApiAutoConfiguration {
     fun spCoreEntityAccessor(registry: ObjectProvider<ApiRegistry>): ru.spliterash.core.security.policy.EntityAccessor = RegistryAccessor { registry.getObject() }
 
     @Bean
-    fun spCoreSubscriptionGuard(policy: AccessPolicy, engine: QueryEngine, registry: ObjectProvider<ApiRegistry>, bus: ObjectProvider<ru.spliterash.core.data.events.LocalEventBus>, sources: ObjectProvider<ru.spliterash.core.data.events.SubscriptionSources>) =
-        SubscriptionGuard(policy, engine, { registry.getObject() }, { bus.getObject() }, { sources.getObject() })
+    fun spCoreEntitySubscriptionEngine(
+        policy: AccessPolicy,
+        engine: QueryEngine,
+        registry: ObjectProvider<ApiRegistry>,
+        bus: ObjectProvider<ru.spliterash.core.data.events.LocalEventBus>,
+        sources: ObjectProvider<ru.spliterash.core.data.events.SubscriptionSources>,
+        snapshots: ObjectProvider<ru.spliterash.core.data.events.EntitySnapshots>,
+        entityManager: EntityManager,
+        reads: ReadTransactions,
+        settings: SpCoreProperties,
+    ) = EntitySubscriptionEngine(policy, engine, { registry.getObject() }, { bus.getObject() }, { sources.getObject() }, { snapshots.getObject() }, entityManager, reads, settings.events.subscriberBuffer)
+
+    @Bean
+    fun spCoreSubscriptionLagResolver(): org.springframework.graphql.execution.SubscriptionExceptionResolver = SubscriptionLagResolver()
 
     @Bean
     fun spCoreConstraintCatalogVerifier(dataSource: javax.sql.DataSource, manifest: ObjectProvider<Manifest>) = ConstraintCatalogVerifier(dataSource) { manifest.getObject() }
@@ -108,7 +129,8 @@ class SpCoreApiAutoConfiguration {
         history: ObjectProvider<ru.spliterash.core.data.audit.HistoryReader>,
         scheduled: ObjectProvider<ScheduledOperations>,
         runtimeMutations: ObjectProvider<RuntimeMutation>,
-    ): RuntimeWiringConfigurer = ApiWiring(registry, schema, engine, transaction, errors, policy, properties, loaders, search, groups, reads, catalog, history.ifAvailable, { scheduled.ifAvailable }) { runtimeMutations.orderedStream().toList() }
+        subscriptions: EntitySubscriptionEngine,
+    ): RuntimeWiringConfigurer = ApiWiring(registry, schema, engine, transaction, errors, policy, properties, loaders, search, groups, reads, catalog, history.ifAvailable, { scheduled.ifAvailable }, { runtimeMutations.orderedStream().toList() }, subscriptions)
 
     @Bean
     @ConditionalOnBean(Outbox::class)
@@ -157,6 +179,12 @@ class SpCoreApiAutoConfiguration {
     fun spCoreIntrospectionControl(): org.springframework.graphql.server.WebGraphQlInterceptor = IntrospectionControlInterceptor()
 
     companion object {
+        /** Static: an advisor is created before other beans. */
+        @JvmStatic
+        @Bean
+        @Role(BeanDefinition.ROLE_INFRASTRUCTURE)
+        fun spCoreApiQueryGuard(policy: ObjectProvider<AccessPolicy>, registry: ObjectProvider<ApiRegistry>) = ApiQueryGuard({ policy.getObject() }, { registry.getObject() })
+
         /** Static: adds the entity of scheduled operations to whatever the application scans. */
         @JvmStatic
         @Bean

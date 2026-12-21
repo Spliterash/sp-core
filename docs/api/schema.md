@@ -1,16 +1,16 @@
 # Schema
 
-`schema.graphqls` of an application is **generated** and committed to git.
+`schema.graphqls` of an application is a **build artifact**: it is not committed to git.
 
 ```
 ./gradlew spCoreAssembleSchema     # build/generated/sp-core/resources/META-INF/sp-core/{schema.graphqls,manifest.json}
-./gradlew spCoreVerifySchema       # part of check: the committed file must equal the generated one
-./gradlew spCoreUpdateSchema       # rewrites the committed file
+                                   # and a copy of the schema in build/sp-core/schema.graphqls; part of check
 ```
 
 The task runs after `compileKotlin`: KSP model → generated SDL fragment → merge with hand-written fragments → call-graph
 inference of the result unions → deterministic print sorted by name. The same input gives the same bytes; a change of KDoc
-changes nothing; a stale committed file fails `check` with a diff and the hint to run `spCoreUpdateSchema`.
+changes nothing. The schema is validated by every assembly, so `check` fails on an invalid one; a client or CI takes the file from
+`build/sp-core/schema.graphqls` (the runtime reads `META-INF/sp-core/schema.graphqls` from the classpath).
 
 ## Names
 
@@ -28,12 +28,6 @@ generated fragment; the runtime does not need them (the manifest has the same fa
 database constraint catalog, references and connections. The runtime reads it once at startup through the class loader (no
 classpath scanning), also from `BOOT-INF/classes` of a Spring Boot fat jar — `BootJarTest` starts the real jar of the example on
 migrated PostgreSQL and checks the loaded schema.
-
-## Not in this version
-
-The Kotlin-metadata reader of handwritten `@SchemaMapping`/`@BatchMapping`/`@QueryMapping`/`@MutationMapping` methods and the
-`SchemaDirectiveContributor` SPI are not implemented; custom queries and mappings are only supported through the
-generated model.
 
 ## Handwritten fields and directives
 

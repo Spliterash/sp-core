@@ -1,11 +1,16 @@
 package ru.spliterash.core.graphql.scheduled
 
 import graphql.language.Field
+import graphql.language.FragmentDefinition
+import graphql.language.FragmentSpread
+import graphql.language.InlineFragment
 import graphql.language.OperationDefinition
+import graphql.language.SelectionSet
 import graphql.parser.Parser
 import graphql.schema.GraphQLSchema
 import graphql.validation.Validator
 import jakarta.persistence.EntityManager
+import jakarta.persistence.LockModeType
 import org.springframework.graphql.ExecutionGraphQlService
 import org.springframework.graphql.support.DefaultExecutionGraphQlRequest
 import tools.jackson.databind.json.JsonMapper
@@ -13,37 +18,12 @@ import ru.spliterash.core.annotations.ValidationFailedException
 import ru.spliterash.core.annotations.Violation
 import ru.spliterash.core.data.concurrency.MutationTransaction
 import ru.spliterash.core.data.outbox.Outbox
-import ru.spliterash.core.data.outbox.OutboxTask
 import ru.spliterash.core.graphql.ApiErrorValue
 import ru.spliterash.core.graphql.MutationSupport
 import java.time.Clock
 import java.time.Duration
 import java.util.Locale
 import java.util.UUID
-
-/**
- * Who runs a scheduled operation. The author is the account that scheduled it; when the operation is due, its rights are
- * loaded for that account again, so a right revoked in between makes the operation fail.
- */
-interface OperationAuthor {
-    /** The account of the current caller, or null. */
-    fun current(): UUID?
-
-    /** Runs [block] with the rights of [accountId]. */
-    fun <T> runAs(accountId: UUID?, block: () -> T): T
-}
-
-/** The author when no security module is in use: nobody, and no rights to switch. */
-object AnonymousAuthor : OperationAuthor {
-    override fun current(): UUID? = null
-    override fun <T> runAs(accountId: UUID?, block: () -> T): T = block()
-}
-
-/** The permissions of the two mutations of scheduled operations; the runtime declares them, so they are not generated. */
-object SchedulePermissions {
-    val Schedule = ru.spliterash.core.annotations.GlobalPermission("scheduleOperation")
-    val Cancel = ru.spliterash.core.annotations.GlobalPermission("cancelScheduledOperation")
-}
 
 /** The `scheduleOperation` and `cancelScheduledOperation` mutations. */
 class ScheduledOperations(
@@ -74,10 +54,10 @@ class ScheduledOperations(
         return operation
     }
 
-    fun cancel(id: UUID, expectedVersion: Int): ScheduledOperation {
+    fun cancel(id: UUID, expectedVersion: Int? = null): ScheduledOperation {
         support.check(SchedulePermissions.Cancel)
         // The permission to cancel is the only right that applies to a scheduled operation: it has no read permission of its own.
-        val operation = entityManager.find(ScheduledOperation::class.java, id) ?: throw ru.spliterash.core.annotations.NotFoundException("ScheduledOperation", id)
+        val operation = locked(id) ?: throw ru.spliterash.core.annotations.NotFoundException("ScheduledOperation", id)
         support.checkVersion("ScheduledOperation", id, operation.version, expectedVersion)
         if (operation.status != ScheduledOperationStatus.PENDING) {
             throw ValidationFailedException(listOf(Violation(listOf("status"), "notPending", "the operation is ${operation.status}, only a PENDING one can be cancelled")))
@@ -100,7 +80,7 @@ class ScheduledOperations(
         when {
             operations.size != 1 -> violations += Violation(listOf("document"), "oneOperation", "the document must contain exactly one operation")
             operations.single().operation != OperationDefinition.Operation.MUTATION -> violations += Violation(listOf("document"), "mutationOnly", "only a mutation can be scheduled")
-            operations.single().selectionSet.selections.any { it is Field && it.name in forbidden } ->
+            rootFields(operations.single().selectionSet, parsed.definitions.filterIsInstance<FragmentDefinition>().associateBy { it.name }).any { it in forbidden } ->
                 violations += Violation(listOf("document"), "notSchedulable", "scheduleOperation and cancelScheduledOperation cannot be scheduled")
             else -> Validator().validateDocument(schema(), parsed, Locale.ROOT).forEach { violations += Violation(listOf("document"), "invalid", it.message ?: "invalid") }
         }
@@ -114,22 +94,50 @@ class ScheduledOperations(
         if (violations.isNotEmpty()) throw ValidationFailedException(violations)
     }
 
-    /** Runs the operation once, under the author's rights, and records the outcome. A cancelled or finished one is left alone. */
+    private fun rootFields(selections: SelectionSet?, fragments: Map<String, FragmentDefinition>, seen: Set<String> = emptySet()): List<String> =
+        selections?.selections.orEmpty().flatMap {
+            when (it) {
+                is Field -> listOf(it.name)
+                is InlineFragment -> rootFields(it.selectionSet, fragments, seen)
+                is FragmentSpread -> if (it.name in seen) emptyList() else rootFields(fragments[it.name]?.selectionSet, fragments, seen + it.name)
+                else -> emptyList()
+            }
+        }
+
+    private fun locked(id: UUID) = entityManager.find(ScheduledOperation::class.java, id, LockModeType.PESSIMISTIC_WRITE)
+
+    /**
+     * Runs the operation at most once, under the author's rights, and records the outcome. A cancelled or finished one is left
+     * alone; one found RUNNING was cut short by a crash, and nobody knows whether its mutation was committed, so it is not repeated.
+     */
     fun run(id: UUID) {
-        val operation = transaction.run { entityManager.find(ScheduledOperation::class.java, id)?.takeIf { it.status == ScheduledOperationStatus.PENDING }?.also { entityManager.detach(it) } } ?: return
+        val operation = transaction.run {
+            val stored = locked(id)
+            when (stored?.status) {
+                ScheduledOperationStatus.PENDING -> stored.also {
+                    it.status = ScheduledOperationStatus.RUNNING
+                    entityManager.flush()
+                    entityManager.detach(it)
+                }
+                ScheduledOperationStatus.RUNNING -> null.also { finish(stored, Outcome("INTERRUPTED", "The server stopped while the operation was running")) }
+                else -> null
+            }
+        } ?: return
         val outcome = try {
             execute(operation)
         } catch (e: Exception) {
             Outcome("INTERNAL_ERROR", e.message)
         }
         transaction.run {
-            val stored = entityManager.find(ScheduledOperation::class.java, id) ?: return@run
-            if (stored.status != ScheduledOperationStatus.PENDING) return@run
-            stored.status = if (outcome == null) ScheduledOperationStatus.SUCCEEDED else ScheduledOperationStatus.FAILED
-            stored.errorCode = outcome?.code
-            stored.errorMessage = outcome?.message
-            stored.finishedAt = clock.instant()
+            locked(id)?.takeIf { it.status == ScheduledOperationStatus.RUNNING }?.let { finish(it, outcome) }
         }
+    }
+
+    private fun finish(operation: ScheduledOperation, outcome: Outcome?) {
+        operation.status = if (outcome == null) ScheduledOperationStatus.SUCCEEDED else ScheduledOperationStatus.FAILED
+        operation.errorCode = outcome?.code
+        operation.errorMessage = outcome?.message
+        operation.finishedAt = clock.instant()
     }
 
     private class Outcome(val code: String, val message: String?)
@@ -142,25 +150,5 @@ class ScheduledOperations(
         if (last != null) return Outcome((last["code"] as? String) ?: last.typeName, last["message"] as? String)
         val error = response.errors.firstOrNull() ?: return null
         return Outcome(error.extensions?.get("classification")?.toString() ?: error.errorType.toString(), error.message)
-    }
-}
-
-/** The queue side of [ScheduledOperations]: a bean of this type is registered with the scheduler by sp-core-core. */
-class ScheduledOperationTask(private val operations: () -> ScheduledOperations) : OutboxTask<UUID> {
-    override val name = NAME
-    override val dataType = UUID::class.java
-    override val transactional = false
-
-    override fun execute(data: UUID) = operations().run(data)
-
-    companion object {
-        const val NAME = "sp-core-scheduled-operation"
-
-        /** What the outbox needs to queue the task: its name and data type. */
-        val REFERENCE: OutboxTask<UUID> = object : OutboxTask<UUID> {
-            override val name = NAME
-            override val dataType = UUID::class.java
-            override fun execute(data: UUID) = Unit
-        }
     }
 }

@@ -4,32 +4,6 @@ import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
-/** Three-valued logic of SQL: a condition that is not TRUE denies. */
-enum class Tri {
-    TRUE, FALSE, UNKNOWN;
-
-    operator fun not(): Tri = when (this) { TRUE -> FALSE; FALSE -> TRUE; UNKNOWN -> UNKNOWN }
-
-    companion object {
-        fun of(b: Boolean) = if (b) TRUE else FALSE
-    }
-}
-
-/**
- * Reads values of entities for the in-memory evaluator. The implementation comes from the generated model (no reflection);
- * [idOf] must not initialise a Hibernate proxy.
- */
-interface EntityAccessor {
-    /** The value of [field] of [entity], which has the GraphQL type [type]; a reference is returned as it is (a proxy stays one). */
-    fun read(type: String, entity: Any, field: String): Any?
-
-    /** The id of an entity or of an uninitialised proxy. */
-    fun idOf(entity: Any): UUID?
-}
-
-/** What the evaluation of a condition needs besides the entity. */
-class EvalContext(val accountId: UUID?, val now: Instant, val accessor: EntityAccessor)
-
 /** Evaluates a condition on one entity in memory, with the semantics of the SQL the same condition is compiled to. */
 object Evaluator {
     fun allows(node: Node, entity: Any, ctx: EvalContext): Boolean = eval(node, entity, ctx) == Tri.TRUE
@@ -61,12 +35,18 @@ object Evaluator {
         is IsNull -> Tri.of((value(node.path, entity, ctx) == null) != node.negated)
         is In -> {
             val v = value(node.path, entity, ctx)
-            if (v == null) Tri.UNKNOWN else Tri.of(node.values.any { equal(v, literal(it)) })
+            val values = node.values.map(::literal)
+            if (v == null) Tri.UNKNOWN else if (values.any { equal(v, it) }) Tri.TRUE else if (null in values) Tri.UNKNOWN else Tri.FALSE
         }
         is Cmp -> {
             val l = operand(node.left, entity, ctx)
             val r = operand(node.right, entity, ctx)
             if (l == null || r == null) Tri.UNKNOWN else Tri.of(compare(node.op, l, r))
+        }
+        is CustomPredicate -> {
+            var target: Any = entity
+            for (i in node.path.indices) target = ctx.accessor.read(node.owners[i], target, node.path[i]) ?: return Tri.UNKNOWN
+            Tri.of(ctx.predicates.get(node.entity, node.name).matches(target, ctx.principal, ctx.now))
         }
     }
 

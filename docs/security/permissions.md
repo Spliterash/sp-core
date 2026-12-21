@@ -10,11 +10,11 @@ custom operation:
 
 | Key | Meaning |
 | --- | --- |
-| `Type.read` / `Type.list` | read one row / list rows (`list` cannot depend on a row) |
+| `Type.read` / `Type.list` / `Type.subscribe` | read one row / list rows / subscribe to `on<Type>` (`list` cannot depend on a row; the condition of `subscribe` selects the changes) |
 | `Type.create` / `update` / `delete` | the mutations (`delete` is also checked per row) |
-| `Type.history` | the Envers history of an `@Audited` entity |
-| `Type.relations.<field>` | a connection to the children (unconditional) |
-| `Type.queries.<name>`, `Type.subscriptions.<name>` | `@ApiQuery` / `@ApiSubscription` handlers (unconditional) |
+| `Type.history` | the Envers history of an `@Audited` entity (`<type>.history`, `<type>History`, `<connection>History`) |
+| `Type.relations.<field>` | a `@Connection(..., restricted = true)` connection (unconditional; public connections use `Child.read`) |
+| `Type.queries.<name>`, `Type.subscriptions.<name>` | `@ApiQuery` / `@ApiSubscription` handlers (unconditional); on a function `@ApiQuery` is checked before the function runs, on a class it only declares the permission |
 | `Type.actions.<fn>` | an `@Action` method of the entity |
 | `Type.fields.<f>.read` / `.write` | a `@Restricted` field |
 | `global.<fn>` | an operation that belongs to no entity |
@@ -79,6 +79,28 @@ not (deletedAt is not null)
 
 Runtime values are bound parameters, never inlined into SQL.
 
+## Custom named predicates (`@ApiSecurityPredicate`)
+
+When a row or action condition needs SQL subqueries (`EXISTS`), array/JSONB checks, or reusable domain logic that cannot
+be expressed in YAML alone, implement `SecurityPredicate<E>` as a Spring `@Component` and annotate it with
+`@ApiSecurityPredicate(Entity::class, "name")`:
+
+```kotlin
+@Component
+@ApiSecurityPredicate(CatalogProduct::class, "affordable")
+class AffordableProductPredicate : SecurityPredicate<CatalogProduct> {
+    override fun toPredicate(root: From<*, *>, query: AbstractQuery<*>, cb: CriteriaBuilder, principal: SecurityPrincipal, now: Instant): Predicate =
+        cb.lessThanOrEqualTo(root.get("price"), 500)
+
+    override fun matches(entity: CatalogProduct, principal: SecurityPrincipal, now: Instant): Boolean = entity.price <= 500
+    override val evaluableWithoutLoading: Boolean get() = true
+}
+```
+
+The predicate name can then be used directly in `roles/*.yml`, chained through to-one references, and combined with
+boolean expressions (`read: "affordable and category.nonFrozen"`). Both the name and reference paths are validated at
+build time, and startup fails fast if any referenced predicate bean is missing.
+
 ## What a denial looks like
 
 An anonymous caller gets `UNAUTHORIZED`, an authenticated one `FORBIDDEN`; `extensions.permission` names the permission.
@@ -91,7 +113,8 @@ A row the caller may not read is simply not there: not in a list, not in a conne
 
 `@Restricted` on a field makes it invisible without `fields.<f>.read` (it is `null` in the response, absent from filters, orders,
 aggregations and history snapshots) and, for an `@Input` field, unwritable without `fields.<f>.write`. A filter or order by a closed
-field needs an **unconditional** grant, so a row-dependent grant cannot leak the value through a sort.
+field needs an **unconditional** grant, so a row-dependent grant cannot leak the value through a sort. Use `@Restricted(Restrict.WRITE)`
+on an `@Input` field that is public to read (keeps its non-null type and public filters) while only roles with `fields.<f>.write` may change it.
 
 ## Acting as an account
 
@@ -123,8 +146,10 @@ sp-core:
   anonymous may run;
 * roles come from `realm_access.roles` and `resource_access.<client>.roles`; `PrincipalResolver.fromJwt` turns them into the
   principal (replace the bean to add data of your own, such as the account row);
-* the WebSocket takes `{"Authorization": "Bearer …"}` from the payload of `connection_init`; an invalid token closes the connection
-  with code **4401**, and so does the `exp` of a valid one;
+* the WebSocket takes `{"Authorization": "Bearer …"}` from the payload of `connection_init` per `graphql-transport-ws`: an invalid or
+  expired token closes the connection with non-fatal code **4403** (`Forbidden`). Established connections are not closed by a server
+  timer when `exp` passes; instead, each new `subscribe` checks `exp` and closes with **4403** if expired so compliant `graphql-ws`
+  clients silently refresh the token and reconnect;
 * `KeycloakAdminClient.findUser(id)` returns `null` for 404, throws `KeycloakUnavailableException` on a timeout, a server error or
   a refused token. Tokens of the client-credentials grant are fetched by Spring Security's OAuth2 client and cached until they expire.
 

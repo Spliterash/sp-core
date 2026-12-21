@@ -7,9 +7,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication
 import org.springframework.context.annotation.Bean
 import org.springframework.core.io.ClassPathResource
-import org.springframework.security.config.Customizer
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
-import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer
 import org.springframework.security.config.http.SessionCreationPolicy
 import org.springframework.security.web.SecurityFilterChain
 import ru.spliterash.core.annotations.PermissionCatalogSource
@@ -19,6 +17,8 @@ import ru.spliterash.core.security.policy.CompiledPolicy
 import ru.spliterash.core.security.policy.EntityAccessor
 import ru.spliterash.core.security.policy.PermissionCatalog
 import ru.spliterash.core.security.policy.RolePolicyAccess
+import ru.spliterash.core.security.policy.SecurityPredicateRegistration
+import ru.spliterash.core.security.policy.SecurityPredicateRegistry
 import ru.spliterash.core.security.principal.PrincipalResolver
 import ru.spliterash.core.security.principal.SecurityContexts
 import ru.spliterash.core.security.principal.TokenPrincipalResolver
@@ -45,14 +45,24 @@ class SpCoreSecurityAutoConfiguration {
     }
 
     @Bean
+    fun spCoreSecurityPredicateRegistry(registrations: ObjectProvider<SecurityPredicateRegistration>): SecurityPredicateRegistry =
+        SecurityPredicateRegistry(registrations.orderedStream().toList())
+
+    @Bean
     @ConditionalOnMissingBean(AccessPolicy::class)
-    fun spCoreAccessPolicy(holder: CompiledPolicyHolder, catalog: PermissionCatalog, accessor: ObjectProvider<EntityAccessor>, clock: ObjectProvider<Clock>): AccessPolicy {
+    fun spCoreAccessPolicy(
+        holder: CompiledPolicyHolder,
+        catalog: PermissionCatalog,
+        accessor: ObjectProvider<EntityAccessor>,
+        clock: ObjectProvider<Clock>,
+        predicates: SecurityPredicateRegistry,
+    ): AccessPolicy {
         val policy = holder.policy
         if (policy == null) {
             log.warn("The manifest has no permission policy: every permission is granted. Apply the sp-core application plugin to enable roles.")
             return AllowAll
         }
-        return RolePolicyAccess(policy, { accessor.getObject() }, clock.getIfAvailable { Clock.systemUTC() }).also { it.verify(catalog) }
+        return RolePolicyAccess(policy, { accessor.getObject() }, clock.getIfAvailable { Clock.systemUTC() }, predicates = predicates).also { it.verify(catalog) }
     }
 
     @Bean
@@ -76,9 +86,3 @@ class SpCoreSecurityAutoConfiguration {
         const val MANIFEST = "META-INF/sp-core/manifest.json"
     }
 }
-
-/** The compiled policy of the manifest, or none for an application without the plugin. */
-class CompiledPolicyHolder(val policy: CompiledPolicy?)
-
-/** Permissions the runtime itself declares, such as the mutations of scheduled operations. */
-class BuiltinPermissions(val permissions: List<ru.spliterash.core.annotations.Permission>)

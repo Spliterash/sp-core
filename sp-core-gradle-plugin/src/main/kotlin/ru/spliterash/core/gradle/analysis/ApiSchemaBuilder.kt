@@ -22,9 +22,22 @@ internal object ApiSchemaBuilder {
         model.entities.forEach { claim(it.name, it.className) }
         // The types generated for an entity can clash with another entity of the same prefix (`Shop` sorts with `ShopOrder`).
         model.entities.forEach { e ->
-            for (suffix in listOf("Order", "Filter", "Edge", "Connection", "Permission")) claim(e.name + suffix, "the ${suffix.lowercase()} type of ${e.className}")
+            for (suffix in listOf("Order", "Filter", "Edge", "Connection")) claim(e.name + suffix, "the ${suffix.lowercase()} type of ${e.className}")
+            if (e.meta == null) claim(e.name + "Event", "the event type of ${e.className}")
         }
         model.json.forEach { claim(it.name, it.className) }
+        val inputJson = inputReachable(model)
+        model.json.filter { it.name in inputJson }.forEach { claim(inputTypeName(it.name), it.className) }
+        for (e in model.entities) {
+            if ("DELETE" in e.mutations) claim("Delete${e.name}Input", "the delete input of ${e.className}")
+            if (e.meta?.mutations == true) {
+                claim("Attach${e.name}Input", "the attach input of ${e.className}")
+                claim("Detach${e.name}Input", "the detach input of ${e.className}")
+            }
+            if (e.bulk) claim("BulkUpdate${e.name}Input", "the bulk update input of ${e.className}")
+            if (e.bulk && e.templated != null) claim("BulkRevert${e.name}ToTemplateInput", "the bulk revert input of ${e.className}")
+        }
+        for (a in model.actions) actionInputName(a)?.let { claim(it, "the input of the action ${a.owner}.${a.function}") }
         model.enums.forEach { claim(it.name, it.className) }
         model.errors.forEach { claim(it.type, it.className) }
         if (problems.isNotEmpty()) throw SpCoreAnalysisException(problems.joinToString("\n"))
@@ -34,7 +47,7 @@ internal object ApiSchemaBuilder {
         out.append(BASE)
         if (model.entities.any { it.meta != null }) out.append("directive @meta(types: [String!]!) on OBJECT\n\n")
         if (model.entities.any { it.templated != null }) out.append("directive @templated(templates: [String!]!) on OBJECT\n\n")
-        val inputJson = inputReachable(model)
+        val outputJson = outputReachable(model)
 
         for (e in model.entities) out.append(entityType(e, model))
         for ((holder, metas) in model.entities.mapNotNull { e -> e.meta?.let { it.holder to e } }.groupBy({ it.first }, { it.second })) {
@@ -43,18 +56,20 @@ internal object ApiSchemaBuilder {
         // The enums of sp-core-templates are declared by its schema fragment, which is there whether or not the application has a template.
         val declared = model.enums.filter { it.className !in FRAGMENT_ENUMS }
         for (e in declared) out.append("enum ${e.name} {\n").append(e.values.joinToString("") { "  $it\n" }).append("}\n\n")
-        for (j in model.json) out.append(jsonOutput(j, model))
+        // An object that only an action takes as input must not produce `type FooInput` next to `input FooInput`; an object nobody uses stays an output type.
+        for (j in model.json.filter { it.name in outputJson || it.name !in inputJson }) out.append(jsonOutput(j, model))
         for (j in model.json.filter { it.name in inputJson }) out.append(jsonInput(j, model))
         for (e in model.entities) {
-            if ("CREATE" in e.mutations || e.meta?.mutations == true) out.append(inputType("Create${e.name}Input", e.fields.filter { it.input }, true, model))
-            if ("UPDATE" in e.mutations || e.meta?.mutations == true) out.append(inputType("Update${e.name}Input", e.fields.filter { it.input }, false, model))
-            if (e.meta == null) out.append(connectionTypes(e)).append(filterInput(e, model, model.entities.mapNotNull { it.meta?.takeIf { m -> m.holder == e.name } })).append(orderInput(e, model))
+            if ("CREATE" in e.mutations) out.append(inputType("Create${e.name}Input", e.fields.filter { it.input }, true, model, extras = e.extras.firstOrNull { it.mutation == "CREATE" }?.fields.orEmpty()))
+            e.meta?.takeIf { it.mutations }?.let { m -> out.append(inputType("Attach${e.name}Input", e.fields.filter { it.input }, true, model, "  ${holderIdOf(m)}: ID! @ref(type: \"${m.holder}\")\n")) }
+            if ("UPDATE" in e.mutations || e.meta?.mutations == true) out.append(inputType("Update${e.name}Input", e.fields.filter { it.input }, false, model, extras = e.extras.firstOrNull { it.mutation == "UPDATE" }?.fields.orEmpty()))
+            if (e.meta == null) out.append(connectionTypes(e)).append(if (e.subscribe) eventType(e) else "").append(filterInput(e, model, model.entities.mapNotNull { it.meta?.takeIf { m -> m.holder == e.name } })).append(orderInput(e, model))
             else if (e.audited) out.append(historyType(e))
         }
         out.append(filterExtensions(model))
         for (e in declared) out.append("input ${e.name}Filter {\n  eq: ${e.name}\n  in: [${e.name}!]\n  isNull: Boolean\n}\n\n")
         if (model.entities.any { it.audited }) out.append("enum RevisionKind {\n  CREATED\n  DELETED\n  UPDATED\n}\n\n")
-        if (model.entities.any { it.bulk }) out.append("input BulkItemInput {\n  id: ID!\n  expectedVersion: Int!\n}\n\n")
+        if (model.entities.any { it.bulk }) out.append("input BulkItemInput {\n  id: ID!\n  expectedVersion: Int\n}\n\n")
 
         out.append(query(model)).append(mutation(model, usedScalarWrappers)).append(subscription(model))
         for (name in usedScalarWrappers) {
@@ -105,6 +120,12 @@ internal object ApiSchemaBuilder {
         |enum SortDirection {
         |  ASC
         |  DESC
+        |}
+        |
+        |enum ChangeKind {
+        |  CREATED
+        |  DELETED
+        |  UPDATED
         |}
         |
         |type Violation {
@@ -169,7 +190,7 @@ internal object ApiSchemaBuilder {
     private fun typeIn(t: TypeR, optional: Boolean): String {
         val base = when (t.kind) {
             "ENTITY" -> "ID"
-            "OBJECT", "POLY" -> t.name + "Input"
+            "OBJECT", "POLY" -> inputTypeName(t.name)
             else -> SCALARS[t.kind] ?: t.name
         }
         val core = if (t.list) "[$base!]" else base
@@ -187,33 +208,29 @@ internal object ApiSchemaBuilder {
         b.append(" {\n")
         for (f in e.fields.sortedBy { it.name }) {
             if (f.type.kind == "ENTITY" && model.entity(f.type.name) == null) continue
-            // A reference or a closed field may be refused for one caller, so the refusal must not null its parent.
-            b.append("  ${f.name}: ${typeOut(f.type).let { if (f.type.kind == "ENTITY" || f.restricted) it.removeSuffix("!") else it }}")
+            // A reference or a read-restricted field may be refused for one caller, so the refusal must not null its parent.
+            b.append("  ${f.name}: ${typeOut(f.type).let { if (f.type.kind == "ENTITY" || f.restrictedRead) it.removeSuffix("!") else it }}")
             if (f.input) b.append(" @input(required: ${f.required && !f.type.nullable})")
-            if (f.restricted) b.append(" @restricted")
+            if (f.restrictedRead) b.append(" @restricted")
             b.append("\n")
         }
-        for (c in model.connections.filter { it.parent == e.name }) b.append("  ${c.name}(${connectionArgs(c.child)}): ${c.child}Connection\n")
+        for (c in model.connections.filter { it.parent == e.name }) {
+            b.append("  ${c.name}(${connectionArgs(c.child)}): ${c.child}Connection\n")
+            if (c.field != null && model.entity(c.child)?.let { it.audited && it.meta == null } == true) {
+                b.append("  ${c.name}History(offset: Int, limit: Int): [${c.child}HistoryEntry!]!\n")
+            }
+        }
         if (e.templated != null) b.append("  templateLink: TemplateLink\n")
         for (m in metas) b.append("  ${m.meta!!.field}: ${m.name}\n")
         if (metas.isNotEmpty()) b.append("  metas: [${e.name}Meta!]!\n")
         // A meta is read through its holder, so it has no permissions of its own.
-        if (e.meta == null) b.append("  availablePermissions(filter: [${e.name}Permission!]): [${e.name}Permission!]!\n")
+        if (e.meta == null) b.append("  availablePermissions(filter: [String!]): [String!]!\n")
         if (e.audited) b.append("  history(offset: Int, limit: Int): [${e.name}HistoryEntry!]!\n")
-        return b.append("}\n\n").toString() + (if (e.meta == null) permissionEnum(e, model) else "") + if (e.audited && e.meta == null) historyType(e) else ""
+        return b.append("}\n\n").toString() + if (e.audited && e.meta == null) historyType(e) else ""
     }
-
-    /** `enum <Type>Permission`: the permissions of the type, without the type name, as UPPER_SNAKE_CASE. */
-    private fun permissionEnum(e: EntityM, model: ApiModel): String {
-        val values = model.permissions.filter { it.type == e.name }.map { enumValue(it.operation) }.sorted()
-        return "enum ${e.name}Permission {\n" + values.joinToString("") { "  $it\n" } + "}\n\n"
-    }
-
-    /** The same rule as `PermissionCatalog.enumValue` of the runtime. */
-    internal fun enumValue(operation: String) = operation.replace('.', '_').replace(Regex("([a-z0-9])([A-Z])"), "$1_$2").uppercase()
 
     private fun historyType(e: EntityM) =
-        "type ${e.name}HistoryEntry {\n  authorId: ID\n  changedFields: [String!]!\n  kind: RevisionKind!\n  occurredAt: Instant!\n  requestId: String\n  revision: Long!\n  snapshot: ${e.name}!\n  version: Int\n}\n\n"
+        "type ${e.name}HistoryEntry {\n  authorId: ID\n  changeGroupId: ID!\n  changedFields: [String!]!\n  kind: RevisionKind!\n  occurredAt: Instant!\n  requestId: String\n  revision: Long!\n  snapshot: ${e.name}!\n  version: Int\n}\n\n"
 
     private fun connectionArgs(child: String) = "filter: ${child}Filter, orderBy: [${child}Order!], $PAGE_ARGS"
 
@@ -225,22 +242,49 @@ internal object ApiSchemaBuilder {
     }
 
     private fun jsonInput(j: JsonM, model: ApiModel): String {
-        val b = StringBuilder("input ${j.name}Input")
+        val b = StringBuilder("input ${inputTypeName(j.name)}")
         if (j.poly) {
             b.append(" @oneOf {\n")
             for ((cls, key) in j.subtypes.sortedBy { it.second }) {
                 val sub = model.json.first { it.className == cls }
-                b.append("  $key: ${sub.name}Input\n")
+                b.append("  $key: ${inputTypeName(sub.name)}\n")
             }
             return b.append("}\n\n").toString()
         }
         b.append(" {\n")
-        for (f in j.fields.sortedBy { it.name }) {
-            b.append("  ${f.name}: ${typeIn(f.type, false)}")
-            if (f.refTarget != null) b.append(" @ref(type: \"${f.refTarget}\")")
-            b.append("\n")
-        }
+        for (line in jsonInputFields(j)) b.append("  $line\n")
         return b.append("}\n\n").toString()
+    }
+
+    private fun jsonInputFields(j: JsonM) = j.fields.sortedBy { it.name }.map { f ->
+        "${f.name}: ${typeIn(f.type, false)}" + if (f.refTarget != null) " @ref(type: \"${f.refTarget}\")" else ""
+    }
+
+    /** `FooInput` stays `FooInput`: a class named like an input does not become `FooInputInput`. */
+    private fun inputTypeName(name: String) = if (name.endsWith("Input")) name else name + "Input"
+
+    private fun holderIdOf(m: MetaM) = lower(m.holder) + "Id"
+
+    /** The input of a mutation of an action: none for a global action without parameters or with one `input` object (that object is the input). */
+    private fun actionInputName(a: ActionM): String? = when {
+        a.entity != null -> inputTypeName(upper(a.field ?: (a.name + a.entity)))
+        a.params.isEmpty() || a.directInput != null -> null
+        else -> inputTypeName(upper(a.name))
+    }
+
+    /** JSON types of the output: the ones an entity or an error has as a field, and what they contain. */
+    private fun outputReachable(model: ApiModel): Set<String> {
+        val seen = LinkedHashSet<String>()
+        fun visit(t: TypeR) {
+            if (t.kind != "OBJECT" && t.kind != "POLY") return
+            if (!seen.add(t.name)) return
+            val j = model.json.firstOrNull { it.name == t.name } ?: return
+            if (j.poly) j.subtypes.forEach { s -> model.json.firstOrNull { it.className == s.first }?.let { visit(TypeR("OBJECT", it.name, false, false)) } }
+            else j.fields.forEach { visit(it.type) }
+        }
+        model.entities.forEach { e -> e.fields.forEach { visit(it.type) } }
+        model.errors.forEach { e -> e.fields.forEach { visit(it.type) } }
+        return seen
     }
 
     /** JSON types that an input has to name: the ones reachable from an @Input field. */
@@ -254,26 +298,48 @@ internal object ApiSchemaBuilder {
             else j.fields.forEach { visit(it.type) }
         }
         model.entities.filter { "CREATE" in it.mutations || "UPDATE" in it.mutations || it.meta?.mutations == true }.forEach { e -> e.fields.filter { it.input }.forEach { visit(it.type) } }
-        model.actions.forEach { a -> a.params.forEach { visit(it.second) } }
+        model.entities.forEach { e -> e.extras.flatMap { it.fields }.forEach { visit(it.type) } }
+        // The object that is flattened into the input of an entity action has no input of its own, but its fields do.
+        model.actions.forEach { a ->
+            val flat = a.directInput.takeIf { a.entity != null }
+            if (flat == null) a.params.forEach { visit(it.second) } else model.json.firstOrNull { it.name == flat.name }?.fields?.forEach { visit(it.type) }
+        }
         return seen
     }
 
-    private fun inputType(name: String, fields: List<FieldM>, create: Boolean, model: ApiModel): String {
-        val b = StringBuilder("input $name {\n")
-        for (f in fields.sortedBy { it.name }) {
+    private fun inputType(name: String, fields: List<FieldM>, create: Boolean, model: ApiModel, leading: String = "", extras: List<ExtraFieldM> = emptyList()): String {
+        val entries = ArrayList<Pair<String, String>>()
+        for (f in fields) {
             val field = if (f.type.kind == "ENTITY") f.name + "Id" else f.name
             val optional = !create || !f.required
-            b.append("  $field: ${typeIn(f.type, optional)}")
-            if (f.type.kind == "ENTITY") b.append(" @ref(type: \"${f.type.name}\")")
-            if (f.restricted) b.append(" @restricted")
-            b.append("\n")
+            val line = buildString {
+                append("  $field: ${typeIn(f.type, optional)}")
+                if (f.type.kind == "ENTITY") append(" @ref(type: \"${f.type.name}\")")
+                if (f.restrictedWrite) append(" @restricted")
+                append("\n")
+            }
+            entries += field to line
         }
+        for (f in extras) {
+            val line = buildString {
+                append("  ${f.name}: ${typeIn(f.type, !f.required)}")
+                if (f.refTarget != null) append(" @ref(type: \"${f.refTarget}\")")
+                if (f.restrictedWrite) append(" @restricted")
+                append("\n")
+            }
+            entries += f.name to line
+        }
+        val b = StringBuilder("input $name {\n").append(leading)
+        entries.sortedBy { it.first }.forEach { b.append(it.second) }
         return b.append("}\n\n").toString()
     }
 
     private fun connectionTypes(e: EntityM): String =
         "type ${e.name}Edge {\n  cursor: String!\n  node: ${e.name}!\n}\n\n" +
             "type ${e.name}Connection {\n  edges: [${e.name}Edge!]!\n  nodes: [${e.name}!]!\n  pageInfo: PageInfo!\n  totalCount: Int!\n}\n\n"
+
+    private fun eventType(e: EntityM): String =
+        "type ${e.name}Event {\n  entity: ${e.name}\n  id: ID!\n  kind: ChangeKind!\n  occurredAt: Instant!\n  version: Int\n}\n\n"
 
     private fun filterable(e: EntityM, model: ApiModel) = e.fields.filter { f ->
         !f.type.list && f.type.kind != "OBJECT" && f.type.kind != "POLY" && (f.type.kind != "ENTITY" || model.entity(f.type.name) != null)
@@ -304,6 +370,7 @@ internal object ApiSchemaBuilder {
         |  CANCELLED
         |  FAILED
         |  PENDING
+        |  RUNNING
         |  SUCCEEDED
         |}
         |
@@ -321,16 +388,32 @@ internal object ApiSchemaBuilder {
         |  version: Int!
         |}
         |
+        |input CancelScheduledOperationInput {
+        |  expectedVersion: Int
+        |  id: ID!
+        |}
+        |
+        |input ScheduleOperationInput {
+        |  document: String!
+        |  runAt: Instant!
+        |  variables: String
+        |}
+        |
         |union CancelScheduledOperationResult = ScheduledOperation | NotFound | VersionConflict | ValidationFailed
         |
         |union ScheduleOperationResult = ScheduledOperation | ValidationFailed
         |
         """.trimMargin() + "\n"
 
-    /** Every subscription is declared with @ApiSubscription: the entity it delivers and the name; the handler is the application's. */
+    /** The subscriptions of the entities marked `subscribe` (`on<Entity>`) plus any custom `@ApiSubscription` fields. */
     private fun subscription(model: ApiModel): String {
-        if (model.subscriptions.isEmpty()) return ""
-        return "type Subscription {\n" + model.subscriptions.sortedBy { it.name }.joinToString("") { "  ${it.name}: ${it.entity}!\n" } + "}\n\n"
+        val generated = model.entities.filter { it.subscribe }.sortedBy { it.name }.map { e ->
+            "  on${e.name}(filter: ${e.name}Filter, kinds: [ChangeKind!]): ${e.name}Event!\n"
+        }
+        val custom = model.subscriptions.sortedBy { it.name }.map { "  ${it.name}: ${it.entity}!\n" }
+        val lines = generated + custom
+        if (lines.isEmpty()) return ""
+        return "type Subscription {\n" + lines.joinToString("") + "}\n\n"
     }
 
     private fun query(model: ApiModel): String {
@@ -338,6 +421,7 @@ internal object ApiSchemaBuilder {
         for (e in model.entities.filter { it.meta == null }) {
             b.append("  ${lower(e.name)}(id: ID!): ${e.name}\n")
             b.append("  ${e.plural}(${connectionArgs(e.name)}): ${e.name}Connection!\n")
+            if (e.audited) b.append("  ${lower(e.name)}History(id: ID, offset: Int, limit: Int): [${e.name}HistoryEntry!]!\n")
         }
         for (c in model.connections) {
             b.append("  ${lower(c.parent)}${upper(c.name)}(${lower(c.parent)}Id: ID!, ${connectionArgs(c.child)}): ${c.child}Connection!\n")
@@ -373,29 +457,63 @@ internal object ApiSchemaBuilder {
         val fields = StringBuilder()
         for (e in model.entities) {
             if ("CREATE" in e.mutations) fields.append("  create${e.name}(input: Create${e.name}Input!): ${e.name}!\n")
-            if ("UPDATE" in e.mutations) fields.append("  update${e.name}(id: ID!, expectedVersion: Int!, input: Update${e.name}Input!): ${e.name}!\n")
-            if ("DELETE" in e.mutations) fields.append("  delete${e.name}(id: ID!, expectedVersion: Int!): Deleted!\n")
+            if ("UPDATE" in e.mutations) fields.append("  update${e.name}(id: ID!, expectedVersion: Int, input: Update${e.name}Input!): ${e.name}!\n")
+            if ("DELETE" in e.mutations) {
+                fields.append("  delete${e.name}(input: Delete${e.name}Input!): Deleted!\n")
+                val deleteExtras = e.extras.firstOrNull { it.mutation == "DELETE" }?.fields.orEmpty()
+                val members = buildList {
+                    add("expectedVersion" to "  expectedVersion: Int\n")
+                    add("id" to "  id: ID!\n")
+                    for (f in deleteExtras) {
+                        add(
+                            f.name to buildString {
+                                append("  ${f.name}: ${typeIn(f.type, !f.required)}")
+                                if (f.refTarget != null) append(" @ref(type: \"${f.refTarget}\")")
+                                if (f.restrictedWrite) append(" @restricted")
+                                append("\n")
+                            },
+                        )
+                    }
+                }.sortedBy { it.first }
+                b.append("input Delete${e.name}Input {\n")
+                members.forEach { b.append(it.second) }
+                b.append("}\n\n")
+            }
             e.meta?.takeIf { it.mutations }?.let { m ->
-                val holderId = lower(m.holder) + "Id"
-                fields.append("  attach${e.name}($holderId: ID!, input: Create${e.name}Input!): ${e.name}!\n")
-                fields.append("  update${e.name}($holderId: ID!, expectedVersion: Int!, input: Update${e.name}Input!): ${e.name}!\n")
-                fields.append("  detach${e.name}($holderId: ID!, expectedVersion: Int!): ${m.holder}!\n")
+                val holderId = holderIdOf(m)
+                fields.append("  attach${e.name}(input: Attach${e.name}Input!): ${e.name}!\n")
+                fields.append("  update${e.name}($holderId: ID!, expectedVersion: Int, input: Update${e.name}Input!): ${e.name}!\n")
+                fields.append("  detach${e.name}(input: Detach${e.name}Input!): ${m.holder}!\n")
+                b.append("input Detach${e.name}Input {\n  expectedVersion: Int\n  $holderId: ID! @ref(type: \"${m.holder}\")\n}\n\n")
             }
             if (e.bulk) {
-                fields.append("  bulkUpdate${e.name}(items: [BulkItemInput!]!, input: Update${e.name}Input!): ${e.name}BulkUpdated!\n")
+                fields.append("  bulkUpdate${e.name}(input: BulkUpdate${e.name}Input!): ${e.name}BulkUpdated!\n")
+                b.append("input BulkUpdate${e.name}Input {\n  items: [BulkItemInput!]!\n  patch: Update${e.name}Input!\n}\n\n")
                 b.append("type ${e.name}BulkUpdated {\n  items: [${e.name}!]!\n}\n\n")
-                if (e.templated != null) fields.append("  bulkRevert${e.name}ToTemplate(items: [BulkItemInput!]!, fields: [String!]): ${e.name}BulkUpdated!\n")
+                if (e.templated != null) {
+                    fields.append("  bulkRevert${e.name}ToTemplate(input: BulkRevert${e.name}ToTemplateInput!): ${e.name}BulkUpdated!\n")
+                    b.append("input BulkRevert${e.name}ToTemplateInput {\n  fields: [String!]\n  items: [BulkItemInput!]!\n}\n\n")
+                }
             }
         }
         for (a in model.actions) {
-            val args = a.params.joinToString(", ") { (n, t) -> n + ": " + typeIn(t, false) }
             val result = resultType(a.result, a.entity, wrappers)
-            if (a.entity != null) fields.append("  ${a.field ?: (a.name + a.entity)}(id: ID!, expectedVersion: Int${if (args.isEmpty()) "" else ", " + args}): $result\n")
-            else fields.append("  ${a.name}${if (args.isEmpty()) "" else "(" + args + ")"}: $result\n")
+            val field = a.field ?: if (a.entity != null) a.name + a.entity else a.name
+            val direct = a.directInput
+            val inputName = actionInputName(a)
+            if (inputName == null) {
+                fields.append("  $field${if (direct != null) "(input: ${typeIn(direct, false)})" else ""}: $result\n")
+                continue
+            }
+            fields.append("  $field(input: $inputName!): $result\n")
+            // The object `input` of an entity action is flattened next to the id: the client never writes `input: { input: ... }`.
+            val members = (if (a.entity != null) listOf("id: ID!", "expectedVersion: Int") else emptyList()) +
+                if (a.entity != null && direct != null) jsonInputFields(model.json.first { it.name == direct.name }) else a.params.map { (n, t) -> n + ": " + typeIn(t, false) }
+            b.append("input $inputName {\n").append(members.sorted().joinToString("") { "  $it\n" }).append("}\n\n")
         }
         if (model.entities.any { "UPDATE" in it.mutations || "DELETE" in it.mutations || it.bulk }) {
-            fields.append("  cancelScheduledOperation(id: ID!, expectedVersion: Int!): CancelScheduledOperationResult!\n")
-            fields.append("  scheduleOperation(runAt: Instant!, document: String!, variables: String): ScheduleOperationResult!\n")
+            fields.append("  cancelScheduledOperation(input: CancelScheduledOperationInput!): CancelScheduledOperationResult!\n")
+            fields.append("  scheduleOperation(input: ScheduleOperationInput!): ScheduleOperationResult!\n")
             b.append(SCHEDULED_OPERATION)
         }
         if (fields.isNotEmpty()) b.append("type Mutation {\n").append(fields).append("}\n\n")

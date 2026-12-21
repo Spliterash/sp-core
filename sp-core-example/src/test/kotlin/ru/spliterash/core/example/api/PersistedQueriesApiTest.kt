@@ -12,7 +12,7 @@ private fun item(query: String, hash: String = sha256(query)) = mapOf("hash" to 
 /** The manifest mutations of persisted queries with the `db` storage: needs the global permissions `uploadPersistedQueries` and `reloadPersistedQueries`. */
 @TestPropertySource(properties = ["sp-core.persisted-queries.enabled=true", "sp-core.persisted-queries.storage=db"])
 class PersistedQueriesApiTest : ApiTest() {
-    private val upload = "mutation(\$q: [PersistedQueryInput!]!) { uploadPersistedQueries(queries: \$q) { __typename ... on PersistedQueriesUploaded { added total } ... on ValidationFailed { violations { path code } } } }"
+    private val upload = "mutation(\$q: [PersistedQueryInput!]!) { uploadPersistedQueries(input: { queries: \$q }) { __typename ... on PersistedQueriesUploaded { added total } ... on ValidationFailed { violations { path code } } } }"
 
     private fun rows() = (em.createNativeQuery("select count(*) from persisted_query").singleResult as Number).toInt()
 
@@ -73,7 +73,7 @@ class PersistedQueriesFolderApiTest : ApiTest() {
 
     @Test
     fun `an upload is refused for the folder storage and reload reads the folder`() {
-        val refused = graphql.execute("mutation(\$q: [PersistedQueryInput!]!) { uploadPersistedQueries(queries: \$q) { __typename ... on ValidationFailed { violations { code } } } }", mapOf("q" to listOf(item("{ products { totalCount } }"))))
+        val refused = graphql.execute("mutation(\$q: [PersistedQueryInput!]!) { uploadPersistedQueries(input: { queries: \$q }) { __typename ... on ValidationFailed { violations { code } } } }", mapOf("q" to listOf(item("{ products { totalCount } }"))))
         assertThat((refused.expectMember("ValidationFailed", "uploadPersistedQueries")["violations"] as List<*>).map { (it as Map<*, *>)["code"] }).containsExactly("storage")
         folder.resolve("more.json").writeText("""{"${sha256("{ products { totalCount } }")}": "{ products { totalCount } }"}""")
         try {

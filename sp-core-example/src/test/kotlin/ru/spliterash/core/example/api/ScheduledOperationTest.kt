@@ -15,7 +15,10 @@ class ScheduledOperationTest : ApiTest() {
     @org.springframework.beans.factory.annotation.Autowired
     lateinit var json: tools.jackson.databind.json.JsonMapper
 
-    private val schedule = "mutation(\$at: Instant!, \$doc: String!, \$vars: String) { scheduleOperation(runAt: \$at, document: \$doc, variables: \$vars) { __typename ... on ScheduledOperation { id version status } ... on ValidationFailed { violations { path code } } } }"
+    @org.springframework.beans.factory.annotation.Autowired
+    lateinit var operations: ru.spliterash.core.graphql.scheduled.ScheduledOperations
+
+    private val schedule = "mutation(\$at: Instant!, \$doc: String!, \$vars: String) { scheduleOperation(input: { runAt: \$at, document: \$doc, variables: \$vars }) { __typename ... on ScheduledOperation { id version status } ... on ValidationFailed { violations { path code } } } }"
 
     private fun scheduleIn(delay: Duration, document: String, variables: String? = null) =
         graphql.execute(schedule, mapOf("at" to Instant.now().plus(delay).toString(), "doc" to document, "vars" to variables))
@@ -28,7 +31,7 @@ class ScheduledOperationTest : ApiTest() {
         val deadline = System.currentTimeMillis() + 20_000
         while (System.currentTimeMillis() < deadline) {
             val row = status(id)
-            if (row.get(0).toString() != "PENDING") return row
+            if (row.get(0).toString() !in setOf("PENDING", "RUNNING")) return row
             Thread.sleep(200)
         }
         error("The operation did not finish")
@@ -45,8 +48,10 @@ class ScheduledOperationTest : ApiTest() {
     @Test
     fun `only a mutation can be scheduled, and not a scheduling one`() {
         assertThat(scheduleIn(Duration.ofMinutes(5), "{ products { totalCount } }").get("scheduleOperation.violations.0.code")).isEqualTo("mutationOnly")
-        val nested = scheduleIn(Duration.ofMinutes(5), "mutation { scheduleOperation(runAt: \"2099-01-01T00:00:00Z\", document: \"x\") { __typename } }")
+        val nested = scheduleIn(Duration.ofMinutes(5), "mutation { scheduleOperation(input: { runAt: \"2099-01-01T00:00:00Z\", document: \"x\" }) { __typename } }")
         assertThat(nested.get("scheduleOperation.violations.0.code")).isEqualTo("notSchedulable")
+        val hidden = scheduleIn(Duration.ofMinutes(5), "mutation { ...F } fragment F on Mutation { ... on Mutation { cancelScheduledOperation(input: { id: \"1\" }) { __typename } } }")
+        assertThat(hidden.get("scheduleOperation.violations.0.code")).isEqualTo("notSchedulable")
     }
 
     @Test
@@ -56,6 +61,15 @@ class ScheduledOperationTest : ApiTest() {
         val row = waitFor(id)
         assertThat(row.get(0).toString()).isEqualTo("SUCCEEDED")
         assertThat(graphql.execute("{ productCategories { totalCount } }").get("productCategories.totalCount")).isEqualTo(1)
+    }
+
+    @Test
+    fun `an operation cut short by a crash is reported, not repeated`() {
+        val id = java.util.UUID.fromString(scheduleIn(Duration.ofMinutes(5), "mutation { createProductCategory(input: { name: \"twice\" }) { __typename } }").get("scheduleOperation.id") as String)
+        seed { em.find(ru.spliterash.core.graphql.scheduled.ScheduledOperation::class.java, id).status = ru.spliterash.core.graphql.scheduled.ScheduledOperationStatus.RUNNING }
+        operations.run(id)
+        assertThat(status(id.toString()).toArray().map { it.toString() }).containsExactly("FAILED", "INTERRUPTED")
+        assertThat(graphql.execute("{ productCategories { totalCount } }").get("productCategories.totalCount")).isEqualTo(0)
     }
 
     @Test
@@ -73,11 +87,11 @@ class ScheduledOperationTest : ApiTest() {
         val document = "mutation { createProductCategory(input: { name: \"never\" }) { __typename } }"
         val scheduled = scheduleIn(Duration.ofSeconds(2), document)
         val id = scheduled.get("scheduleOperation.id") as String
-        val cancelled = graphql.execute("mutation { cancelScheduledOperation(id: \"$id\", expectedVersion: 0) { __typename ... on ScheduledOperation { status } } }")
+        val cancelled = graphql.execute("mutation { cancelScheduledOperation(input: { id: \"$id\", expectedVersion: 0 }) { __typename ... on ScheduledOperation { status } } }")
         assertThat(cancelled.get("cancelScheduledOperation.status")).isEqualTo("CANCELLED")
         Thread.sleep(4000)
         assertThat(graphql.execute("{ productCategories { totalCount } }").get("productCategories.totalCount")).isEqualTo(0)
-        val again = graphql.execute("mutation { cancelScheduledOperation(id: \"$id\", expectedVersion: 1) { __typename } }")
+        val again = graphql.execute("mutation { cancelScheduledOperation(input: { id: \"$id\", expectedVersion: 1 }) { __typename } }")
         assertThat(again.get("cancelScheduledOperation.__typename")).describedAs(again.toString()).isEqualTo("ValidationFailed")
     }
 

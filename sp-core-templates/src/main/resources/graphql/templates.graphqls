@@ -123,8 +123,24 @@ extend type Query {
   templatePlan(instanceId: ID!): TemplatePlan
 }
 
+input ApplyTemplateInput {
+  instanceId: ID!
+  fingerprint: String!
+  items: [TemplateItemInput!]
+}
+
+input BulkApplyTemplatesInput {
+  items: [TemplateApplyInput!]!
+}
+
+input RestoreTemplateKeysInput {
+  instanceId: ID!
+  expectedVersion: Int
+  keys: [String!]!
+}
+
 extend type Mutation {
-  applyTemplate(instanceId: ID!, fingerprint: String!, items: [TemplateItemInput!]): ApplyTemplateResult!
-  bulkApplyTemplates(items: [TemplateApplyInput!]!): BulkApplyTemplatesResult!
-  restoreTemplateKeys(instanceId: ID!, expectedVersion: Int!, keys: [String!]!): RestoreTemplateKeysResult!
+  applyTemplate(input: ApplyTemplateInput!): ApplyTemplateResult!
+  bulkApplyTemplates(input: BulkApplyTemplatesInput!): BulkApplyTemplatesResult!
+  restoreTemplateKeys(input: RestoreTemplateKeysInput!): RestoreTemplateKeysResult!
 }

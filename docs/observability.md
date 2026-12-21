@@ -13,8 +13,8 @@ Add `sp-core-observability` and the application is observable without a line of 
   A query slower than 200 ms (`hibernate.log_slow_query`) is logged by `org.hibernate.SQL_SLOW` with its text and without the values of its parameters.
 - **Traces.** The `traceparent` of a caller continues in the spans and in every log record of the request, also while nothing is exported. Spans leave
   the application only when `management.opentelemetry.tracing.export.otlp.endpoint` is set; OTLP export of metrics is off (Prometheus pulls).
-- **Logs.** JSON in the ECS format with `trace.id`, `span.id` and `request.id` (the header `X-Request-Id` of the caller or a new id, also in the response).
-  The profile `dev` keeps the plain text.
+- **Logs.** JSON in the ECS format with `trace.id`, `span.id` and `request.id` (the header `X-Request-Id` of the caller or a new id, also in the response)
+  for non-interactive runs (containers). The `dev` and `local` profiles, IDE runs (`spring.output.ansi.enabled=always`) and interactive TTYs keep plain text.
 
 Nothing secret is in them: not the variables of a request, not tokens or the header `Authorization`, not the parameters of SQL.
 
@@ -38,6 +38,8 @@ The module sets these properties with the lowest priority, so anything the appli
             // The ECS format of Boot writes the MDC keys of the tracer as they are; the standard names are trace.id and span.id.
             "logging.structured.json.rename.traceId" to "trace.id",
             "logging.structured.json.rename.spanId" to "span.id",
+            // Envers prints one INFO line per audited entity at startup.
+            "logging.level.org.hibernate.envers.configuration.internal.metadata.AuditMetadataGenerator" to "WARN",
         )
 ```
 

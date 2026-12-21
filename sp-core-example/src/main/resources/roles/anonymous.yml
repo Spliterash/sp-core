@@ -6,5 +6,3 @@ grants:
   ProductCategory:
     read: position >= 0
     list: true
-    relations:
-      products: true

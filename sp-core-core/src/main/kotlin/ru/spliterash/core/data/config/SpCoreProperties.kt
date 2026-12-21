@@ -40,7 +40,7 @@ class SpCoreProperties {
         /** Prefix of the Redis channel, `<prefix>:<spring.application.name>:events`. */
         var channelPrefix: String = "sp-core"
 
-        /** Buffer of one slow subscriber; the oldest events are dropped beyond it. */
+        /** Events a slow subscriber may be behind; beyond it the subscription ends with SUBSCRIPTION_LAGGED. */
         var subscriberBuffer: Int = 1024
 
         /** The largest Redis message; bigger ones are a programming error. */

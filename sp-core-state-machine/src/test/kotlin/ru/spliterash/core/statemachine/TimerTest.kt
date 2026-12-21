@@ -1,5 +1,6 @@
 package ru.spliterash.core.statemachine
 
+import ru.spliterash.core.annotations.IllegalTransitionException
 import jakarta.persistence.EntityManager
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
@@ -277,5 +278,19 @@ class TimerTest {
         assertThat(order(id).state).isEqualTo(WAIT_PAY)
         assertThat(timers()).isEmpty()
         assertThat(output.all).contains("found no transition")
+    }
+
+    @Test
+    fun `an illegal transition of another machine inside the timeout action rolls back and is retried`() {
+        val id = newOrder()
+        deliveries.timeoutGate = { throw IllegalTransitionException("Finish", "SETTLED", emptyList()) }
+        clock.advance(Duration.ofMinutes(31))
+        runCatching { tasks.runDue(maxIterations = 1) }
+        assertThat(order(id).state).isEqualTo(WAIT_PAY)
+        assertThat(timers()).hasSize(1)
+        deliveries.timeoutGate = null
+        clock.advance(Duration.ofMinutes(5))
+        tasks.runDue()
+        assertThat(order(id).state).isEqualTo(TIMEOUT_CANCEL)
     }
 }

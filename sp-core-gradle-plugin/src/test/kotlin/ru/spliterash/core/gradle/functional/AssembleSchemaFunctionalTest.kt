@@ -20,6 +20,7 @@ class AssembleSchemaFunctionalTest {
         val schema = project.dir.generated("schema.graphqls").readText()
         assertTrue("union BuyResult = Order | NoFunds" in schema, schema)
         assertTrue("type NoFunds implements ApiError & DomainError" in schema, schema)
+        assertEquals(schema, File(project.dir, "build/sp-core/schema.graphqls").readText())
         val manifest = project.dir.generated("manifest.json").readText()
         assertTrue("\"field\":\"buy\"" in manifest && "\"errors\":[\"NoFunds\"]" in manifest && "economy.NoFundsException" in manifest, manifest)
 

@@ -82,7 +82,7 @@ class SecurityTest : ApiTest() {
         val foreign = seed { newSetting(other, "x").id.toString() }
         val update = user.execute("mutation { updateAccountSetting(id: \"$foreign\", expectedVersion: 0, input: { value: \"y\" }) { __typename } }")
         assertThat(update.get("updateAccountSetting.__typename")).isEqualTo("NotFound")
-        val delete = user.execute("mutation { deleteAccountSetting(id: \"$foreign\", expectedVersion: 0) { __typename } }")
+        val delete = user.execute("mutation { deleteAccountSetting(input: { id: \"$foreign\", expectedVersion: 0 }) { __typename } }")
         assertThat(delete.get("deleteAccountSetting.__typename")).isEqualTo("NotFound")
         val create = user.execute("mutation { createAccountSetting(input: { accountId: \"${id(other)}\", name: \"n\" }) { __typename } }")
         assertThat(create.classification).isEqualTo("FORBIDDEN")
@@ -96,7 +96,7 @@ class SecurityTest : ApiTest() {
         val account = seed { newAccount("me", id = me) }
         val ban = seed { newBan(account, "cheat").id.toString() }
         val create = "mutation { createAccountBan(input: { accountId: \"${id(account)}\", reason: \"r\" }) { __typename } }"
-        val delete = "mutation { deleteAccountBan(id: \"$ban\", expectedVersion: 0) { __typename } }"
+        val delete = "mutation { deleteAccountBan(input: { id: \"$ban\", expectedVersion: 0 }) { __typename } }"
         val anon = anonymous.execute(create)
         assertThat(anon.classification).isEqualTo("UNAUTHORIZED")
         assertThat(anon.extension("permission")).isEqualTo("AccountBan.create")
@@ -180,7 +180,7 @@ class SecurityTest : ApiTest() {
     // ---- subscriptions
 
     @org.springframework.beans.factory.annotation.Autowired
-    lateinit var guard: ru.spliterash.core.graphql.SubscriptionGuard
+    lateinit var guard: ru.spliterash.core.graphql.EntitySubscriptionEngine
 
     private fun <T> asPrincipal(accountId: UUID, roleNames: Set<String>, block: () -> T): T {
         val previous = org.springframework.security.core.context.SecurityContextHolder.getContext()
@@ -215,15 +215,17 @@ class SecurityTest : ApiTest() {
     // ---- permission queries
 
     @Test
-    fun `availablePermissions lists UPDATE on the own account only, and rejects an unknown filter value`() {
+    fun `availablePermissions lists Account update on the own account only as full string keys and ignores unknown filter values`() {
         val (me, user) = account("default")
         val (mine, other) = seed { newAccount("me", id = me) to newAccount("other") }
         val query = { a: Account -> "{ account(id: \"${id(a)}\") { availablePermissions } }" }
-        assertThat(user.execute(query(mine)).get("account.availablePermissions") as List<*>).contains("UPDATE", "READ").doesNotContain("DELETE")
-        assertThat(user.execute(query(other)).get("account.availablePermissions") as List<*>).doesNotContain("UPDATE")
-        val filtered = user.execute("{ account(id: \"${id(mine)}\") { availablePermissions(filter: [UPDATE, CREATE]) } }")
-        assertThat(filtered.get("account.availablePermissions")).isEqualTo(listOf("UPDATE"))
-        assertThat(user.execute("{ account(id: \"${id(mine)}\") { availablePermissions(filter: [FLY]) } }").errors).isNotEmpty()
+        assertThat(user.execute(query(mine)).get("account.availablePermissions") as List<*>).contains("Account.update", "Account.read").doesNotContain("Account.delete", "Account.list", "Account.subscribe", "Account.relations.ownSettings")
+        assertThat(user.execute(query(other)).get("account.availablePermissions") as List<*>).doesNotContain("Account.update")
+        val filtered = user.execute("{ account(id: \"${id(mine)}\") { availablePermissions(filter: [\"Account.update\", \"Account.create\"]) } }")
+        assertThat(filtered.get("account.availablePermissions")).isEqualTo(listOf("Account.update"))
+        val unknown = user.execute("{ account(id: \"${id(mine)}\") { availablePermissions(filter: [\"Account.fly\"]) } }")
+        assertThat(unknown.errors).isEmpty()
+        assertThat(unknown.get("account.availablePermissions")).isEqualTo(emptyList<String>())
     }
 
     @Test
@@ -236,7 +238,7 @@ class SecurityTest : ApiTest() {
         val anon = anonymous.execute("{ me { id roles permissions { key } } }")
         assertThat(anon.get("me.id")).isNull()
         assertThat(anon.get("me.roles")).isEqualTo(emptyList<String>())
-        assertThat((anon.get("me.permissions") as List<*>).map { (it as Map<*, *>)["key"] }).containsExactlyInAnyOrder("Product.list", "Product.read", "ProductCategory.list", "ProductCategory.read", "ProductCategory.relations.products")
+        assertThat((anon.get("me.permissions") as List<*>).map { (it as Map<*, *>)["key"] }).containsExactlyInAnyOrder("Product.list", "Product.read", "ProductCategory.list", "ProductCategory.read")
     }
 
     @Test

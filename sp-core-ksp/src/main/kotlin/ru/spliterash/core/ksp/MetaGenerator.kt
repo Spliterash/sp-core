@@ -17,6 +17,7 @@ object MetaGenerator {
         val pkg = Generator.pkg(e.fqn)
         val rules = e.rules
         val validate = if (rules != null) "        if (violations.isEmpty) violations.addAll(rules.violations(entity))\n" else ""
+        // attach and detach take their arguments from `input`, update keeps the arguments of the mutation; the holder id is a key of args in both.
         val load = """
             |        val holderId = java.util.UUID.fromString(args["$h"] as String)
             |        support.requireGrant($holderPermissions)
@@ -31,19 +32,19 @@ object MetaGenerator {
             append(") : $RT.ActionProvider {\n")
             append("    fun attach(args: Map<String, Any?>): Any {\n$load\n")
             append("        if (metas.exists(${e.fqn}::class.java, holder)) throw $AN.ValidationFailedException(listOf($AN.Violation(listOf(\"$h\"), \"META_ALREADY_ATTACHED\", \"${meta.holder} already has ${e.name}\")))\n")
-            append("        val violations = $RT.Violations()\n        val input = ${s}Inputs.decodeCreate((args[\"input\"] as? Map<String, Any?>).orEmpty(), violations)\n        val entity = ${e.fqn}()\n        entity.holder = holder\n")
+            append("        val violations = $RT.Violations()\n        val input = ${s}Inputs.decodeCreate(args - \"$h\", violations)\n        val entity = ${e.fqn}()\n        entity.holder = holder\n")
             append("        if (input != null) ${s}Inputs.applyCreate(input, entity, support.entityManager)\n$validate        support.requireValid(violations)\n        metas.attach(entity)\n        return entity\n    }\n\n")
-            append("    fun update(expectedVersion: Int, args: Map<String, Any?>): Any {\n$load\n")
+            append("    fun update(expectedVersion: Int?, args: Map<String, Any?>): Any {\n$load\n")
             append("        val entity = metas.find(${e.fqn}::class.java, holder) ?: throw $AN.NotFoundException(\"${e.name}\", holderId)\n        support.checkVersion(\"${e.name}\", entity.id, entity.version, expectedVersion)\n")
             append("        val violations = $RT.Violations()\n        val input = ${s}Inputs.decodeUpdate((args[\"input\"] as? Map<String, Any?>).orEmpty(), violations)\n")
             append("        if (input != null) ${s}Inputs.applyUpdate(input, entity, support.entityManager)\n$validate        support.requireValid(violations)\n        metas.update(entity)\n        return entity\n    }\n\n")
-            append("    fun detach(expectedVersion: Int, args: Map<String, Any?>): Any {\n$load\n")
+            append("    fun detach(args: Map<String, Any?>): Any {\n$load\n        val expectedVersion = args[\"expectedVersion\"] as Int?\n")
             append("        val entity = metas.find(${e.fqn}::class.java, holder) ?: throw $AN.NotFoundException(\"${e.name}\", holderId)\n        support.checkVersion(\"${e.name}\", entity.id, entity.version, expectedVersion)\n")
             append("        metas.detach(entity)\n        return holder\n    }\n\n")
             append("    override val operations: List<$RT.ActionOperation> = listOf(\n")
-            append("        object : $RT.ActionOperation(\"attach${e.name}\", null) {\n            override fun invoke(id: java.util.UUID?, expectedVersion: Int?, args: Map<String, Any?>): Any = attach(args)\n        },\n")
-            append("        object : $RT.ActionOperation(\"update${e.name}\", null) {\n            override fun invoke(id: java.util.UUID?, expectedVersion: Int?, args: Map<String, Any?>): Any = update(expectedVersion!!, args)\n        },\n")
-            append("        object : $RT.ActionOperation(\"detach${e.name}\", null) {\n            override fun invoke(id: java.util.UUID?, expectedVersion: Int?, args: Map<String, Any?>): Any = detach(expectedVersion!!, args)\n        },\n")
+            append("        object : $RT.ActionOperation(\"attach${e.name}\", null, inputMode = $RT.ActionInputMode.WRAPPED) {\n            override fun invoke(id: java.util.UUID?, expectedVersion: Int?, args: Map<String, Any?>): Any = attach(args)\n        },\n")
+            append("        object : $RT.ActionOperation(\"update${e.name}\", null, inputMode = $RT.ActionInputMode.RAW) {\n            override fun invoke(id: java.util.UUID?, expectedVersion: Int?, args: Map<String, Any?>): Any = update(expectedVersion, args)\n        },\n")
+            append("        object : $RT.ActionOperation(\"detach${e.name}\", null, inputMode = $RT.ActionInputMode.WRAPPED) {\n            override fun invoke(id: java.util.UUID?, expectedVersion: Int?, args: Map<String, Any?>): Any = detach(args)\n        },\n")
             append("    )\n}\n")
         }
     }

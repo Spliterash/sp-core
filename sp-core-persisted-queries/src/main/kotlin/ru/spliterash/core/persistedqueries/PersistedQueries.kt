@@ -7,9 +7,6 @@ import ru.spliterash.core.annotations.Violation
 import ru.spliterash.core.data.concurrency.Upserts
 import ru.spliterash.core.security.policy.AccessPolicy
 
-/** The text of a manifest entry. */
-class PersistedQueryItem(val hash: String, val query: String)
-
 /** The operations behind `uploadPersistedQueries` and `reloadPersistedQueries`. Both need the transaction of the mutation. */
 class PersistedQueries(
     private val store: PersistedQueryStore,

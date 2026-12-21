@@ -26,6 +26,7 @@ class InsecureGuardTest {
     fun `app insecure without a development profile does not start`() {
         assertThatThrownBy { run("--app.insecure=true") }.hasMessageContaining("app.insecure=true").hasMessageContaining("dev, local")
         assertThatThrownBy { run("--app.insecure=true", "--spring.profiles.active=prod") }.hasMessageContaining("allowed only in the profiles")
+        assertThatThrownBy { run("--app.insecure=true", "--spring.profiles.active=local,prod") }.hasMessageContaining("prod")
     }
 
     @Test

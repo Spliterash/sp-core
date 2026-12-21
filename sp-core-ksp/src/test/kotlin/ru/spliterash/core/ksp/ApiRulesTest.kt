@@ -32,10 +32,10 @@ class ApiRulesTest {
 
     @Test
     fun `a typed path of a wrong type does not compile`() {
-        val ok = entity("@Input var price: Int = 0") + "\nval p: ApiPath<Thing, Int> = Thing_.price\nval q: ApiPath<Thing, String> = Thing_.title\n"
+        val ok = entity("@Input var price: Int = 0") + "\nval p: ApiPath<Thing, Int> = ThingPaths.price\nval q: ApiPath<Thing, String> = ThingPaths.title\n"
         val good = runKsp(ok)
         assertEquals(ExitCode.OK, good.result.exitCode, good.result.messages)
-        val bad = runKsp(entity("@Input var price: Int = 0") + "\nval p: ApiPath<Thing, String> = Thing_.price\n")
+        val bad = runKsp(entity("@Input var price: Int = 0") + "\nval p: ApiPath<Thing, String> = ThingPaths.price\n")
         assertEquals(ExitCode.COMPILATION_ERROR, bad.result.exitCode, bad.result.messages)
         assertTrue("Type mismatch" in bad.result.messages || "mismatch" in bad.result.messages, bad.result.messages)
     }
@@ -57,8 +57,8 @@ class ApiRulesTest {
                 lateinit var box: Box
             }
 
-            val ok: ApiPath<Item, String> = Item_.box.label
-            val wrong: ApiPath<Item, Int> = Item_.box.label
+            val ok: ApiPath<Item, String> = ItemPaths.box.label
+            val wrong: ApiPath<Item, Int> = ItemPaths.box.label
         """.trimIndent()
         val run = runKsp(source)
         assertEquals(ExitCode.COMPILATION_ERROR, run.result.exitCode, run.result.messages)

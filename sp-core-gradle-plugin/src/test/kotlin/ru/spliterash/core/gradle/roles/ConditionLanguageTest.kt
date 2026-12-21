@@ -13,6 +13,7 @@ class ConditionLanguageTest {
         is SCmp -> "${s.op}"
         is SIn -> "in"
         is SIsNull -> if (s.negated) "notnull" else "null"
+        is SPredicate -> "pred(" + s.path.segments.joinToString(".") { it.name } + ")"
     }
 
     private fun parse(text: String) = shape(ConditionParser.parse(text))
@@ -52,6 +53,12 @@ class ConditionLanguageTest {
         assertEquals(4, at("a =="))
         assertEquals(5, at("a is nul"))
         assertEquals(11, at("a in ['x', b]"))
+    }
+
+    @Test
+    fun `named predicates parse standalone, negated and chained`() {
+        assertEquals("pred(active)", parse("active"))
+        assertEquals("and(not(pred(archived)),pred(lootbox.active))", parse("not archived and lootbox.active"))
     }
 
     @Test

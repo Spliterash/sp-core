@@ -9,7 +9,9 @@ import com.google.devtools.ksp.symbol.KSFunctionDeclaration
 import com.google.devtools.ksp.symbol.KSPropertyDeclaration
 import ru.spliterash.core.annotations.Action
 import ru.spliterash.core.annotations.Api
+import ru.spliterash.core.annotations.ApiExtra
 import ru.spliterash.core.annotations.ApiQuery
+import ru.spliterash.core.annotations.ApiSecurityPredicate
 import ru.spliterash.core.annotations.ApiSubscription
 import ru.spliterash.core.annotations.Connection
 import ru.spliterash.core.annotations.EntityReference
@@ -98,6 +100,7 @@ class ModuleIndexGenerator(
             for (a in actions) ops += op(Generator.actionField(a), cls, a.function)
         }
         for ((owner, list) in m.connections.filter { it.ownerFqn != null }.groupBy { it.ownerFqn!! }) file(owner, "Connections", Generator.customConnections(owner, list, entityFqn))
+        for (p in m.securityPredicates) file(p.fqn, "Registration", Generator.securityPredicateRegistration(p))
         for (err in m.errors) {
             file(err.fqn, "Fields", Generator.errorSerializer(err))
             services.getOrPut("ru.spliterash.core.annotations.ErrorFields") { ArrayList() } += Generator.pkg(err.fqn).let { if (it.isEmpty()) "" else "$it." } + Generator.simple(err.fqn) + "Fields"
@@ -141,7 +144,7 @@ class ModuleIndexGenerator(
 
     companion object {
         val ANNOTATIONS: List<String> = listOf(
-            Api::class, Input::class, Hidden::class, Restricted::class, Connection::class,
+            Api::class, ApiExtra::class, ApiSecurityPredicate::class, Input::class, Hidden::class, Restricted::class, Connection::class,
             Action::class, EntityReference::class, Meta::class, Templated::class, Searchable::class, ApiQuery::class, ApiSubscription::class,
         ).map { it.qualifiedName!! }
 
@@ -149,6 +152,3 @@ class ModuleIndexGenerator(
         fun fileName(module: String): String = module.trim(':').replace(':', '-').ifEmpty { "root" }
     }
 }
-
-/** One element of the module index. [owner] is the enclosing class, or the package for top-level elements. */
-data class IndexDeclaration(val kind: String, val annotation: String, val owner: String, val name: String)

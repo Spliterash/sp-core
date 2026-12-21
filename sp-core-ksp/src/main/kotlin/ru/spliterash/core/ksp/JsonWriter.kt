@@ -2,7 +2,7 @@ package ru.spliterash.core.ksp
 
 /** Canonical JSON: fixed key order as given, no whitespace; the same model always yields the same bytes. */
 internal object JsonWriter {
-    fun render(value: Any?): String = StringBuilder().also { write(it, value) }.append('\n').toString()
+    fun render(value: Any): String = StringBuilder().also { write(it, value) }.append('\n').toString()
 
     private fun write(out: StringBuilder, value: Any?) {
         when (value) {

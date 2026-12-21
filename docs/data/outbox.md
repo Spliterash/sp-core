@@ -7,7 +7,7 @@ succeeds. A rollback removes the task; a commit makes it visible to the executor
 ## Declare a task and queue it
 
 ```kotlin
-// file: sp-core-example/src/main/kotlin/ru/spliterash/core/example/data/ProductCases.kt
+// file: sp-core-example/src/main/kotlin/ru/spliterash/core/example/data/SendReceiptTask.kt
 @Component
 class SendReceiptTask : OutboxTask<ReceiptData> {
     override val name = "send-receipt"
@@ -15,7 +15,7 @@ class SendReceiptTask : OutboxTask<ReceiptData> {
 ```
 
 ```kotlin
-// file: sp-core-example/src/main/kotlin/ru/spliterash/core/example/data/ProductCases.kt
+// file: sp-core-example/src/main/kotlin/ru/spliterash/core/example/data/BuyProduct.kt
 @Component
 class BuyProduct(private val reserve: ReserveStock, private val outbox: Outbox, private val receipt: SendReceiptTask) {
     @Transactional(propagation = Propagation.MANDATORY)

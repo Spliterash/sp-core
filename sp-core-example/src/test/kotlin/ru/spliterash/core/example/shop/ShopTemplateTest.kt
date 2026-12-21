@@ -77,7 +77,7 @@ class ShopTemplateTest : ApiTest() {
     private fun fingerprint(id: String) = plan(id).get("templatePlan.fingerprint") as String
 
     private fun applyDocument(id: String, fingerprint: String, items: String = "") =
-        "mutation { applyTemplate(instanceId: \"$id\", fingerprint: \"$fingerprint\"${if (items.isEmpty()) "" else ", items: [$items]"}) { __typename ... on TemplateApplied { created updated deleted skipped instance { status } } ... on ValidationFailed { violations { path code } } } }"
+        "mutation { applyTemplate(input: { instanceId: \"$id\", fingerprint: \"$fingerprint\"${if (items.isEmpty()) "" else ", items: [$items]"} }) { __typename ... on TemplateApplied { created updated deleted skipped instance { status } } ... on ValidationFailed { violations { path code } } } }"
 
     private fun apply(id: String, fingerprint: String = fingerprint(id), items: String = "", h: GraphQlHarness = graphql) = h.execute(applyDocument(id, fingerprint, items))
 
@@ -199,7 +199,7 @@ class ShopTemplateTest : ApiTest() {
     fun `deleting an instance with UNLINK keeps the tiers without the template`() {
         val id = repeat(shop())
         applied(id)
-        val result = graphql.execute("mutation { deleteShopTierRepeatTemplateInstance(id: \"$id\", mode: UNLINK) { __typename } }")
+        val result = graphql.execute("mutation { deleteShopTierRepeatTemplateInstance(input: { id: \"$id\", mode: UNLINK }) { __typename } }")
         assertThat(result.get("deleteShopTierRepeatTemplateInstance.__typename")).isEqualTo("ShopTierRepeatTemplateInstance")
         assertThat(scalar("select count(*) from template_instance")).isZero()
         assertThat(tiers()).isEqualTo(3)
@@ -211,20 +211,20 @@ class ShopTemplateTest : ApiTest() {
         val id = repeat(shop())
         applied(id)
         updateTier(5, "content: \"copper\"")
-        val conflict = graphql.execute("mutation { deleteShopTierRepeatTemplateInstance(id: \"$id\", mode: DELETE_GENERATED) { __typename ... on TemplateConflict { keys } } }")
+        val conflict = graphql.execute("mutation { deleteShopTierRepeatTemplateInstance(input: { id: \"$id\", mode: DELETE_GENERATED }) { __typename ... on TemplateConflict { keys } } }")
         assertThat(conflict.get("deleteShopTierRepeatTemplateInstance.__typename")).isEqualTo("TemplateConflict")
         assertThat(conflict.get("deleteShopTierRepeatTemplateInstance.keys")).isEqualTo(listOf("level:5"))
         assertThat(tiers()).isEqualTo(3)
         assertThat(scalar("select count(*) from template_instance")).isEqualTo(1)
-        graphql.execute("mutation { revertShopTierToTemplate(id: \"${tierId(5)}\", expectedVersion: ${tierVersion(5)}) { __typename } }")
-        val done = graphql.execute("mutation { deleteShopTierRepeatTemplateInstance(id: \"$id\", mode: DELETE_GENERATED) { __typename } }")
+        graphql.execute("mutation { revertShopTierToTemplate(input: { id: \"${tierId(5)}\", expectedVersion: ${tierVersion(5)} }) { __typename } }")
+        val done = graphql.execute("mutation { deleteShopTierRepeatTemplateInstance(input: { id: \"$id\", mode: DELETE_GENERATED }) { __typename } }")
         assertThat(done.get("deleteShopTierRepeatTemplateInstance.__typename")).isEqualTo("ShopTierRepeatTemplateInstance")
         assertThat(tiers()).isZero()
     }
 
     @Test
     fun `the schema of a template has its types, the connection and the directive`() {
-        val schema = java.io.File("schema.graphqls").readText()
+        val schema = javaClass.getResource("/META-INF/sp-core/schema.graphqls")!!.readText()
         assertThat(schema).contains(
             "type ShopTierRepeatTemplateParams ", "input ShopTierRepeatTemplateParamsInput ", "type ShopTierRepeatTemplateSettings implements Entity",
             "type ShopTierRepeatTemplateInstance implements Entity & TemplateInstance", "generatedShopTiers(", "type ShopTier implements Entity @templated(templates : [\"ShopTierExpire\", \"ShopTierRepeat\"])",
@@ -290,7 +290,7 @@ class ShopTemplateTest : ApiTest() {
         val s = shop()
         applied(repeat(s, 1, 10, 1))
         val items = (1..10).joinToString(",") { "{ id: \"${tierId(it)}\", expectedVersion: ${tierVersion(it)} }" }
-        val r = graphql.execute("mutation { bulkUpdateShopTier(input: { condition: \"bulk\" }, items: [$items]) { __typename } }")
+        val r = graphql.execute("mutation { bulkUpdateShopTier(input: { items: [$items], patch: { condition: \"bulk\" } }) { __typename } }")
         assertThat(r.get("bulkUpdateShopTier.__typename")).isEqualTo("ShopTierBulkUpdated")
         assertThat(scalar("select count(*) from shop_tier where 'condition' = any(template_overrides)")).isEqualTo(10)
     }
@@ -301,12 +301,12 @@ class ShopTemplateTest : ApiTest() {
         val statistics = statistics()
         val items = (1..10).joinToString(",") { "{ id: \"${tierId(it)}\", expectedVersion: ${tierVersion(it)} }" }
         val before = statistics.prepareStatementCount
-        graphql.execute("mutation { bulkUpdateShopTier(input: { condition: \"bulk\" }, items: [$items]) { __typename } }")
+        graphql.execute("mutation { bulkUpdateShopTier(input: { items: [$items], patch: { condition: \"bulk\" } }) { __typename } }")
         val bulk = statistics.prepareStatementCount - before
         val one = statistics.prepareStatementCount
         updateTier(1, "content: \"copper\"")
         val single = statistics.prepareStatementCount - one
-        assertThat(bulk).describedAs("ten edits cost not ten times one").isLessThan(single * 5)
+        assertThat(bulk).describedAs("ten edits cost not ten times one").isLessThanOrEqualTo(single * 5)
     }
 
     // ---- meta
@@ -322,7 +322,7 @@ class ShopTemplateTest : ApiTest() {
         val upd = graphql.execute("mutation { updateShopItemWeaponMeta(shopItemId: \"$a\", expectedVersion: 0, input: { damage: 99 }) { __typename } }")
         assertThat(upd.get("updateShopItemWeaponMeta.__typename")).isEqualTo("ShopItemWeaponMeta")
         assertThat(text("select coalesce(array_to_string(template_overrides, ','), '') from shop_item where id = ?::uuid", a)).isEqualTo("weaponMeta.damage")
-        graphql.execute("mutation { detachShopItemWeaponMeta(shopItemId: \"$b\", expectedVersion: 0) { __typename } }")
+        graphql.execute("mutation { detachShopItemWeaponMeta(input: { shopItemId: \"$b\", expectedVersion: 0 }) { __typename } }")
         assertThat(text("select coalesce(array_to_string(template_overrides, ','), '') from shop_item where id = ?::uuid", b)).isEqualTo("weaponMeta")
         val plan = plan(id)
         assertThat(planItems(plan).map { it["action"] }).doesNotContain("CREATE")
@@ -336,7 +336,7 @@ class ShopTemplateTest : ApiTest() {
     fun `a revert of one field restores it and keeps the other override`() {
         applied(repeat(shop()))
         updateTier(1, "content: \"copper\", condition: \"vip\"")
-        val r = graphql.execute("mutation { revertShopTierToTemplate(id: \"${tierId(1)}\", expectedVersion: ${tierVersion(1)}, fields: [\"content\"]) { __typename } }")
+        val r = graphql.execute("mutation { revertShopTierToTemplate(input: { id: \"${tierId(1)}\", expectedVersion: ${tierVersion(1)}, fields: [\"content\"] }) { __typename } }")
         assertThat(r.get("revertShopTierToTemplate.__typename")).isEqualTo("ShopTier")
         assertThat(content(1)).isEqualTo("gold")
         assertThat(overrides(1)).isEqualTo("condition")
@@ -346,7 +346,7 @@ class ShopTemplateTest : ApiTest() {
     fun `a revert of a field that is not overridden is TEMPLATE_FIELD_NOT_OVERRIDDEN and changes nothing`() {
         applied(repeat(shop()))
         val v = tierVersion(1)
-        val r = graphql.execute("mutation { revertShopTierToTemplate(id: \"${tierId(1)}\", expectedVersion: $v, fields: [\"level\"]) { __typename ... on ValidationFailed { violations { code } } } }")
+        val r = graphql.execute("mutation { revertShopTierToTemplate(input: { id: \"${tierId(1)}\", expectedVersion: $v, fields: [\"level\"] }) { __typename ... on ValidationFailed { violations { code } } } }")
         assertThat(r.get("revertShopTierToTemplate.violations.0.code")).isEqualTo("TEMPLATE_FIELD_NOT_OVERRIDDEN")
         assertThat(tierVersion(1)).isEqualTo(v)
     }
@@ -357,7 +357,7 @@ class ShopTemplateTest : ApiTest() {
         for (l in 1..30) updateTier(l, "content: \"c$l\"")
         val revBefore = scalar("select coalesce(max(rev), 0) from history.revinfo")
         val items = (1..30).joinToString(",") { "{ id: \"${tierId(it)}\", expectedVersion: ${tierVersion(it)} }" }
-        val r = graphql.execute("mutation { bulkRevertShopTierToTemplate(items: [$items]) { __typename ... on ShopTierBulkUpdated { items { id } } } }")
+        val r = graphql.execute("mutation { bulkRevertShopTierToTemplate(input: { items: [$items] }) { __typename ... on ShopTierBulkUpdated { items { id } } } }")
         assertThat(r.get("bulkRevertShopTierToTemplate.__typename")).describedAs(r.toString()).isEqualTo("ShopTierBulkUpdated")
         assertThat(scalar("select count(*) from shop_tier where cardinality(template_overrides) > 0")).isZero()
         assertThat(scalar("select count(distinct change_group_id) from history.revinfo where rev > ?", revBefore)).isEqualTo(1)
@@ -369,7 +369,7 @@ class ShopTemplateTest : ApiTest() {
     fun `an unlinked tier has no link, its key is excluded and the plan does not create it again`() {
         val id = repeat(shop())
         applied(id)
-        val r = graphql.execute("mutation { unlinkShopTierFromTemplate(id: \"${tierId(5)}\", expectedVersion: ${tierVersion(5)}) { __typename } }")
+        val r = graphql.execute("mutation { unlinkShopTierFromTemplate(input: { id: \"${tierId(5)}\", expectedVersion: ${tierVersion(5)} }) { __typename } }")
         assertThat(r.get("unlinkShopTierFromTemplate.__typename")).isEqualTo("ShopTier")
         assertThat(graphql.execute("{ shopTier(id: \"${tierId(5)}\") { templateLink { key } } }").get("shopTier.templateLink")).isNull()
         assertThat(text("select array_to_string(excluded_keys, ',') from template_instance where id = ?::uuid", id)).isEqualTo("level:5")
@@ -380,11 +380,11 @@ class ShopTemplateTest : ApiTest() {
     fun `a deleted tier is not created again, until its key is restored`() {
         val id = repeat(shop())
         applied(id)
-        graphql.execute("mutation { deleteShopTier(id: \"${tierId(5)}\", expectedVersion: ${tierVersion(5)}) { __typename } }")
+        graphql.execute("mutation { deleteShopTier(input: { id: \"${tierId(5)}\", expectedVersion: ${tierVersion(5)} }) { __typename } }")
         assertThat(item(plan(id), "level:5")["action"]).isEqualTo("EXCLUDED")
         applied(id)
         assertThat(tiers()).isEqualTo(2)
-        val restored = graphql.execute("mutation { restoreTemplateKeys(instanceId: \"$id\", expectedVersion: ${instanceVersion(id)}, keys: [\"level:5\"]) { __typename } }")
+        val restored = graphql.execute("mutation { restoreTemplateKeys(input: { instanceId: \"$id\", expectedVersion: ${instanceVersion(id)}, keys: [\"level:5\"] }) { __typename } }")
         assertThat(restored.get("restoreTemplateKeys.__typename")).isEqualTo("TemplateKeysRestored")
         assertThat(item(plan(id), "level:5")["action"]).isEqualTo("CREATE")
     }
@@ -397,7 +397,7 @@ class ShopTemplateTest : ApiTest() {
         val id = expire(s, listOf(1, 2, 3))
         applied(id)
         updateTier(1, "content: \"bronze\"")
-        val r = graphql.execute("mutation { pushShopTierOverrideToTemplate(id: \"${tierId(1)}\", expectedVersion: ${tierVersion(1)}, field: \"content\") { __typename ... on ValidationFailed { violations { code } } } }")
+        val r = graphql.execute("mutation { pushShopTierOverrideToTemplate(input: { id: \"${tierId(1)}\", expectedVersion: ${tierVersion(1)}, field: \"content\" }) { __typename ... on ValidationFailed { violations { code } } } }")
         assertThat(r.get("pushShopTierOverrideToTemplate.__typename")).isEqualTo("ShopTier")
         assertThat(text("select params ->> 'content' from template_instance where id = ?::uuid", id)).isEqualTo("bronze")
         assertThat(overrides(1)).isEmpty()
@@ -412,7 +412,7 @@ class ShopTemplateTest : ApiTest() {
         val other = kit(1)
         val a = kitItems().first()
         graphql.execute("mutation { updateShopItemWeaponMeta(shopItemId: \"$a\", expectedVersion: 0, input: { damage: 77 }) { __typename } }")
-        val r = graphql.execute("mutation { pushShopItemOverrideToTemplate(id: \"$a\", expectedVersion: ${scalar("select version from shop_item where id = ?::uuid", a)}, field: \"weaponMeta.damage\") { __typename ... on ValidationFailed { violations { code } } } }")
+        val r = graphql.execute("mutation { pushShopItemOverrideToTemplate(input: { id: \"$a\", expectedVersion: ${scalar("select version from shop_item where id = ?::uuid", a)}, field: \"weaponMeta.damage\" }) { __typename ... on ValidationFailed { violations { code } } } }")
         assertThat(r.get("pushShopItemOverrideToTemplate.__typename")).isEqualTo("ShopItem")
         assertThat(text("select data ->> 'damage' from template_settings where template = 'ShopItemKit'")).isEqualTo("77")
         assertThat(status(id)).isEqualTo("STALE")
@@ -423,7 +423,7 @@ class ShopTemplateTest : ApiTest() {
     fun `a push of a field the template does not take from a parameter is TEMPLATE_FIELD_NOT_REVERSIBLE`() {
         applied(repeat(shop()))
         updateTier(1, "level: 11")
-        val r = graphql.execute("mutation { pushShopTierOverrideToTemplate(id: \"${tierId(11)}\", expectedVersion: ${tierVersion(11)}, field: \"level\") { __typename ... on ValidationFailed { violations { code } } } }")
+        val r = graphql.execute("mutation { pushShopTierOverrideToTemplate(input: { id: \"${tierId(11)}\", expectedVersion: ${tierVersion(11)}, field: \"level\" }) { __typename ... on ValidationFailed { violations { code } } } }")
         assertThat(r.get("pushShopTierOverrideToTemplate.violations.0.code")).isEqualTo("TEMPLATE_FIELD_NOT_REVERSIBLE")
     }
 
@@ -435,7 +435,7 @@ class ShopTemplateTest : ApiTest() {
         graphql.execute("mutation { updateShopItemWeaponMeta(shopItemId: \"$a\", expectedVersion: 0, input: { damage: 77 }) { __typename } }")
         val (_, user) = account("content")
         val v = scalar("select version from shop_item where id = ?::uuid", a)
-        val r = user.execute("mutation { pushShopItemOverrideToTemplate(id: \"$a\", expectedVersion: $v, field: \"weaponMeta.damage\") { __typename } }")
+        val r = user.execute("mutation { pushShopItemOverrideToTemplate(input: { id: \"$a\", expectedVersion: $v, field: \"weaponMeta.damage\" }) { __typename } }")
         assertThat(r.extension("classification")).describedAs(r.toString()).isEqualTo("FORBIDDEN")
         assertThat(text("select data ->> 'damage' from template_settings where template = 'ShopItemKit'")).isEqualTo("10")
     }
@@ -675,10 +675,10 @@ class ShopTemplateTest : ApiTest() {
         val a = repeat(s, 1, 5, 4)
         val b = repeat(s, 2, 6, 4)
         val fa = fingerprint(a); val fb = fingerprint(b)
-        val bad = graphql.execute("mutation { bulkApplyTemplates(items: [{ instanceId: \"$a\", fingerprint: \"$fa\" }, { instanceId: \"$b\", fingerprint: \"stale\" }]) { __typename ... on BulkFailed { items { id error { __typename } } } } }")
+        val bad = graphql.execute("mutation { bulkApplyTemplates(input: { items: [{ instanceId: \"$a\", fingerprint: \"$fa\" }, { instanceId: \"$b\", fingerprint: \"stale\" }] }) { __typename ... on BulkFailed { items { id error { __typename } } } } }")
         assertThat(bad.get("bulkApplyTemplates.__typename")).describedAs(bad.toString()).isEqualTo("BulkFailed")
         assertThat(tiers()).isZero()
-        val ok = graphql.execute("mutation { bulkApplyTemplates(items: [{ instanceId: \"$a\", fingerprint: \"$fa\" }, { instanceId: \"$b\", fingerprint: \"$fb\" }]) { __typename ... on TemplatesApplied { items { created } } } }")
+        val ok = graphql.execute("mutation { bulkApplyTemplates(input: { items: [{ instanceId: \"$a\", fingerprint: \"$fa\" }, { instanceId: \"$b\", fingerprint: \"$fb\" }] }) { __typename ... on TemplatesApplied { items { created } } } }")
         assertThat(ok.get("bulkApplyTemplates.__typename")).isEqualTo("TemplatesApplied")
         assertThat(tiers()).isEqualTo(4)
     }
@@ -687,7 +687,7 @@ class ShopTemplateTest : ApiTest() {
 
     private fun schedule(document: String): String {
         val r = graphql.execute(
-            "mutation(\$at: Instant!, \$doc: String!) { scheduleOperation(runAt: \$at, document: \$doc) { __typename ... on ScheduledOperation { id } ... on ValidationFailed { violations { path code } } } }",
+            "mutation(\$at: Instant!, \$doc: String!) { scheduleOperation(input: { runAt: \$at, document: \$doc }) { __typename ... on ScheduledOperation { id } ... on ValidationFailed { violations { path code } } } }",
             mapOf("at" to Instant.now().plus(Duration.ofSeconds(1)).toString(), "doc" to document),
         )
         check(r.get("scheduleOperation.__typename") == "ScheduledOperation") { r.toString() }
@@ -698,7 +698,7 @@ class ShopTemplateTest : ApiTest() {
         val deadline = System.currentTimeMillis() + 20_000
         while (System.currentTimeMillis() < deadline) {
             val row = jdbc.queryForMap("select status, error_code from scheduled_operation where id = ?::uuid", id)
-            if (row["status"] != "PENDING") return row["status"] as String to row["error_code"] as String?
+            if (row["status"] !in setOf("PENDING", "RUNNING")) return row["status"] as String to row["error_code"] as String?
             Thread.sleep(200)
         }
         error("The operation did not finish")

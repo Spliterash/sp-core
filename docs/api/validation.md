@@ -8,8 +8,8 @@ Three layers, one answer: `ValidationFailed { violations { path code message } }
 ```kotlin
 @Component
 class CatalogProductRules : Rules<CatalogProduct>({
-    text(CatalogProduct_.title) { it.notBlank().lessThanOrEqual(200) }
-    int(CatalogProduct_.price) { it.greaterThanOrEqual(0) }
+    text(CatalogProductPaths.title) { it.notBlank().lessThanOrEqual(200) }
+    int(CatalogProductPaths.price) { it.greaterThanOrEqual(0) }
 })
 ```
 
@@ -34,11 +34,6 @@ data class PackContent(@EntityReference(RewardPack::class, acyclic = true) val p
 * `acyclic = true` forbids a path that leads back to the owner (`reference.cycle`).
 
 Examples: `MutationsTest`, `ConstraintsTest`.
-
-## Not in this version
-
-`whereUsed`/`EntityType` as a query, and the rule that `ids` of a group are shown only for types readable without a condition
-(the groups carry counts and ids; filtering them by rights belongs to the security module).
 
 ## Constraint catalog and where a record is used
 

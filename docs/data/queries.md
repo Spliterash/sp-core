@@ -32,8 +32,8 @@ batch needs. Every requested parent is a key of the result; a parent without chi
 
 ```kotlin
 // file: sp-core-example/src/main/kotlin/ru/spliterash/core/example/data/ProductQueries.kt
-        val weapon = builder.jsonValue(sale.get<Any>("dims"), "$.weapon", String::class.java)
-        query.multiselect(weapon, builder.sum(sale.get<Int>("amount"))).groupBy(weapon)
+        val weapon = builder.jsonValue(sale.get(Sale::dims), "$.weapon", String::class.java)
+        query.multiselect(weapon, builder.sum(sale.get(Sale::amount))).groupBy(weapon)
 ```
 
 `jsonValue(column, path, type)` casts the scalar at the path to `type` and works in `where`, `group by`, `order by` and
@@ -43,8 +43,8 @@ aggregates. A missing key is `NULL`, not an error.
 
 ```kotlin
 // file: sp-core-example/src/main/kotlin/ru/spliterash/core/example/data/ProductQueries.kt
-        query.select(product).where(builder.search(product.get("title"), text))
-            .orderBy(builder.desc(builder.searchRank(product.get("title"), text)))
+        query.select(product).where(builder.search(product.get(Product::title), text))
+            .orderBy(builder.desc(builder.searchRank(product.get(Product::title), text)))
 ```
 
 `search` and `searchRank` are registered with Hibernate by `SpCoreFunctionContributor` (`%>` and `word_similarity` of

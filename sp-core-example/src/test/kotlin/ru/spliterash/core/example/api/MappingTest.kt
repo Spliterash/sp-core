@@ -15,4 +15,14 @@ class MappingTest : ApiTest() {
         assertThat(r.get("above")).isEqualTo(1L)
         assertThat(r.get("none")).isNull()
     }
+
+    @Test
+    fun `the permission of an ApiQuery function is checked without a line in the function`() {
+        seed { newProduct("a", 1250, newCategory("c")) }
+        val query = "{ highestProductPrice }"
+        assertThat(account("merchant").second.execute(query).get("highestProductPrice")).isEqualTo(1250)
+        val refused = account("customer").second.execute(query)
+        assertThat(refused.classification).isEqualTo("FORBIDDEN")
+        assertThat(anonymous.execute(query).classification).isEqualTo("UNAUTHORIZED")
+    }
 }

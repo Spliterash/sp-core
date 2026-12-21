@@ -4,8 +4,6 @@ grants:
   Shop:
     read: true
     list: true
-    relations:
-      sales: true
   ShopItem:
     read: true
     list: true
@@ -16,8 +14,6 @@ grants:
     actions:
       pay: customer.id == $currentAccountId
       touch: customer.id == $currentAccountId
-    relations:
-      transitions: true
     fields:
       note:
         read: customer.id == $currentAccountId

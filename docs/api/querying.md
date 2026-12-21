@@ -23,7 +23,7 @@ enums order by declaration; the id is always the last key, so the order is total
 * **Keyset** (`first/after`, `last/before`): the cursor holds the values of the sort keys and a hash of the sorting. NULL keys are
   visited once; a record inserted between pages does not shift them; a cursor of another sorting is `INVALID_CURSOR`.
 * **Offset** (`limit/offset`): cannot be mixed with cursors (`BAD_REQUEST`).
-* the default size is 20, the largest 1000 (`spcore.graphql.default-page-size`, `max-page-size`); more is an error, not a cut.
+* the default size is 20, the largest 1000 (`sp-core.graphql.default-page-size`, `max-page-size`); more is an error, not a cut.
 * `totalCount` is counted only when selected: a query for `totalCount` alone is one `count` statement.
 
 Relation windows (a connection of a parent inside a list) accept the same arguments; a cursor with several parents is a

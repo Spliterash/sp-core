@@ -1,7 +1,10 @@
 package ru.spliterash.core.security.policy
 
 import jakarta.persistence.EntityManager
+import jakarta.persistence.criteria.AbstractQuery
 import jakarta.persistence.criteria.CriteriaBuilder
+import jakarta.persistence.criteria.From
+import jakarta.persistence.criteria.Predicate
 import org.assertj.core.api.Assertions.assertThat
 import org.hibernate.SessionFactory
 import org.hibernate.cfg.Configuration
@@ -16,6 +19,7 @@ import ru.spliterash.core.security.policy.C.me
 import ru.spliterash.core.security.policy.C.now
 import ru.spliterash.core.security.policy.C.path
 import ru.spliterash.core.security.policy.C.str
+import ru.spliterash.core.security.principal.SecurityPrincipal
 import ru.spliterash.core.test.PostgresServer
 import ru.spliterash.core.test.SqlCapture
 import ru.spliterash.core.test.SqlCaptureInspector
@@ -31,7 +35,21 @@ class CriteriaEquivalenceTest {
 
     private fun inState(vararg names: String) = In(path("state", type = ValueType.ENUM), names.map { enum(it) })
 
+    private val registry = SecurityPredicateRegistry(listOf(SecurityPredicateRegistration("TOwner", "highScore", object : SecurityPredicate<TOwner> {
+        override fun toPredicate(root: From<*, *>, query: AbstractQuery<*>, cb: CriteriaBuilder, principal: SecurityPrincipal, now: Instant): Predicate =
+            cb.greaterThanOrEqualTo(cb.coalesce(root.get("score"), 0), 3)
+
+        override fun matches(entity: TOwner, principal: SecurityPrincipal, now: Instant): Boolean = (entity.score ?: 0) >= 3
+    })))
+
+    private fun highScore(vararg path: String) = CustomPredicate("TOwner", "highScore", path.toList(), path.map { "TOwner" })
+
     private val conditions: Map<String, Node> = linkedMapOf(
+        "highScore" to highScore(),
+        "not highScore" to Not(highScore()),
+        "parent.highScore" to highScore("parent"),
+        "not parent.highScore" to Not(highScore("parent")),
+        "not (parent.highScore or name == 'a')" to Not(Or(listOf(highScore("parent"), cmp(CmpOp.EQ, path("name"), str("a"))))),
         "name == 'a'" to cmp(CmpOp.EQ, path("name"), str("a")),
         "name != 'a'" to cmp(CmpOp.NE, path("name"), str("a")),
         "name < 'b'" to cmp(CmpOp.LT, path("name"), str("b")),
@@ -68,7 +86,7 @@ class CriteriaEquivalenceTest {
             for ((label, node) in conditions) {
                 val (sql, memory) = sessions.openSession().use { s ->
                     val rows = s.createQuery("from TOwner", TOwner::class.java).resultList
-                    val ctx = EvalContext(caller, clockNow, TAccessor)
+                    val ctx = EvalContext(caller, clockNow, TAccessor, predicates = registry)
                     sqlIds(s, node, caller) to rows.filter { Evaluator.allows(node, it, ctx) }.map { it.id }.toSet()
                 }
                 assertThat(sql).describedAs("%s as %s", label, caller).isEqualTo(memory)
@@ -107,7 +125,7 @@ class CriteriaEquivalenceTest {
         val cb: CriteriaBuilder = s.criteriaBuilder
         val q = cb.createQuery(UUID::class.java)
         val root = q.from(TOwner::class.java)
-        q.select(root.get("id")).where(CriteriaCompiler(cb, root, caller, clockNow).compile(node))
+        q.select(root.get("id")).where(CriteriaCompiler(cb, root, caller, clockNow, query = q, predicates = registry).compile(node))
         return s.createQuery(q).resultList.toSet()
     }
 

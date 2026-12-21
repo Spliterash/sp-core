@@ -1,30 +1,12 @@
 package ru.spliterash.core.persistedqueries
 
-import graphql.ErrorClassification
 import graphql.ExecutionInput
-import graphql.GraphQLError
-import graphql.language.SourceLocation
 import graphql.execution.preparsed.PreparsedDocumentEntry
 import graphql.execution.preparsed.PreparsedDocumentProvider
 import graphql.execution.preparsed.persisted.PersistedQuerySupport
-import ru.spliterash.core.annotations.GlobalPermission
 import ru.spliterash.core.security.policy.AccessPolicy
 import java.util.concurrent.CompletableFuture
 import java.util.function.Function
-
-/** The classifications of the errors of a rejected persisted query. */
-enum class PersistedQueryError : ErrorClassification {
-    PERSISTED_QUERY_NOT_FOUND,
-    PERSISTED_QUERY_HASH_MISMATCH,
-    ONLY_PERSISTED_QUERY_ALLOWED,
-}
-
-/** The three global permissions of the module. */
-object PersistedQueryPermissions {
-    val CustomQuery = GlobalPermission("customQuery")
-    val Upload = GlobalPermission("uploadPersistedQueries")
-    val Reload = GlobalPermission("reloadPersistedQueries")
-}
 
 /**
  * The Apollo protocol: `extensions.persistedQuery { version: 1, sha256Hash }`. A hash without a text runs the stored text. A
@@ -74,11 +56,4 @@ class SpCorePersistedQuerySupport(
     private fun custom() = policy.isUnconditional(PersistedQueryPermissions.CustomQuery)
 
     private fun reject(kind: PersistedQueryError, message: String) = PreparsedDocumentEntry(Rejected(kind, message))
-}
-
-/** The error of a rejected query; written by hand because graphql-java's self-typed error builder overflows the Kotlin compiler. */
-private class Rejected(private val kind: PersistedQueryError, private val text: String) : GraphQLError {
-    override fun getMessage(): String = text
-    override fun getLocations(): List<SourceLocation>? = null
-    override fun getErrorType(): ErrorClassification = kind
 }

@@ -45,7 +45,7 @@ union ChargeResult = Wallet | NoMoney | WalletNotFound
 type NoMoney implements ApiError & DomainError { code: String! message: String! }
 ```
 
-See [build pipeline](build-pipeline.md) for the rules and `sp-core-example/schema.graphqls` for the full output.
+See [build pipeline](build-pipeline.md) for the rules and `sp-core-example/build/sp-core/schema.graphqls` (the output of `spCoreAssembleSchema`) for the full output.
 
 ## Standard errors
 

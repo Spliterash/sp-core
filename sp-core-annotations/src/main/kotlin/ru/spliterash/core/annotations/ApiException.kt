@@ -12,9 +12,3 @@ public sealed class ApiException(message: String, cause: Throwable? = null) : Ru
     /** Stable machine-readable code, e.g. `NO_MONEY` for `NoMoneyException`. */
     public val code: String get() = ErrorNames.code(ErrorNames.typeName(javaClass))
 }
-
-/** Base class of the standard errors shipped with sp-core (not found, version conflict, ...). */
-public abstract class CommonErrorException(message: String, cause: Throwable? = null) : ApiException(message, cause)
-
-/** Base class of the errors that belong to the domain of an application (e.g. not enough money). */
-public abstract class DomainErrorException(message: String, cause: Throwable? = null) : ApiException(message, cause)

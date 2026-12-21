@@ -4,6 +4,7 @@ import jakarta.persistence.EntityManager
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import ru.spliterash.core.data.query.WindowQueries
+import ru.spliterash.core.data.query.get
 import ru.spliterash.core.data.query.jsonValue
 import ru.spliterash.core.data.query.search
 import ru.spliterash.core.data.query.searchRank
@@ -17,8 +18,8 @@ class ProductQueries(private val entityManager: EntityManager, private val windo
         val builder = entityManager.criteriaBuilder
         val query = builder.createQuery(Product::class.java)
         val product = query.from(Product::class.java)
-        query.select(product).where(builder.search(product.get("title"), text))
-            .orderBy(builder.desc(builder.searchRank(product.get("title"), text)))
+        query.select(product).where(builder.search(product.get(Product::title), text))
+            .orderBy(builder.desc(builder.searchRank(product.get(Product::title), text)))
         return entityManager.createQuery(query).resultList
     }
 
@@ -28,8 +29,8 @@ class ProductQueries(private val entityManager: EntityManager, private val windo
         val builder = entityManager.criteriaBuilder
         val query = builder.createTupleQuery()
         val sale = query.from(Sale::class.java)
-        val weapon = builder.jsonValue(sale.get<Any>("dims"), "$.weapon", String::class.java)
-        query.multiselect(weapon, builder.sum(sale.get<Int>("amount"))).groupBy(weapon)
+        val weapon = builder.jsonValue(sale.get(Sale::dims), "$.weapon", String::class.java)
+        query.multiselect(weapon, builder.sum(sale.get(Sale::amount))).groupBy(weapon)
         return entityManager.createQuery(query).resultList.associate { it.get(0, String::class.java) to it.get(1, Number::class.java) }
     }
 

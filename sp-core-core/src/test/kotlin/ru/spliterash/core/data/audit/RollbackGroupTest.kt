@@ -98,4 +98,15 @@ class RollbackGroupTest : AuditTest() {
     fun `an unknown group is a validation failure`() {
         assertThatThrownBy { restore.rollbackGroup(UUID.randomUUID()) }.isInstanceOf(ValidationFailedException::class.java)
     }
+
+    @Test
+    fun `a record older than its history is not deleted by the rollback`() {
+        val doc = newDoc("imported", price = 3)
+        jdbc.update("delete from history.doc_aud where id = ?", doc.id)
+        ChangeGroup.run(group) { change(doc.id) { it.price = 10 } }
+
+        assertThatThrownBy { restore.rollbackGroup(group) }.isInstanceOf(ValidationFailedException::class.java)
+
+        assertThat(price(doc.id)).isEqualTo(10)
+    }
 }

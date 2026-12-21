@@ -10,7 +10,7 @@ class PolicyTest : ApiTest() {
     fun `an action without the grant is FORBIDDEN with the permission, and the function is not called`() {
         val product = newProductId()
         val (_, user) = account("default")
-        val result = user.execute("mutation { discountProduct(id: \"$product\", percent: 50, expectedVersion: 0) { __typename } }")
+        val result = user.execute("mutation { discountProduct(input: { id: \"$product\", percent: 50, expectedVersion: 0 }) { __typename } }")
         assertThat(result.classification).isEqualTo("FORBIDDEN")
         assertThat(result.extension("permission")).isEqualTo("Product.actions.discount")
         assertThat(graphql.execute("{ product(id: \"$product\") { price version } }").get("product.version")).isEqualTo(0)
@@ -21,9 +21,9 @@ class PolicyTest : ApiTest() {
         val expensive = seed { newProduct("big", 200, newCategory("c1")).id.toString() }
         val cheap = seed { newProduct("small", 50, newCategory("c2")).id.toString() }
         val (_, merchant) = account("merchant")
-        val ok = merchant.execute("mutation { discountProduct(id: \"$expensive\", percent: 50, expectedVersion: 0) { __typename ... on Product { price } } }")
+        val ok = merchant.execute("mutation { discountProduct(input: { id: \"$expensive\", percent: 50, expectedVersion: 0 }) { __typename ... on Product { price } } }")
         assertThat(ok.get("discountProduct.price")).isEqualTo(100)
-        val denied = merchant.execute("mutation { discountProduct(id: \"$cheap\", percent: 50, expectedVersion: 0) { __typename } }")
+        val denied = merchant.execute("mutation { discountProduct(input: { id: \"$cheap\", percent: 50, expectedVersion: 0 }) { __typename } }")
         assertThat(denied.classification).isEqualTo("FORBIDDEN")
         assertThat(graphql.execute("{ product(id: \"$cheap\") { price } }").get("product.price")).isEqualTo(50)
     }
@@ -31,7 +31,7 @@ class PolicyTest : ApiTest() {
     @Test
     fun `a global action without the grant is FORBIDDEN`() {
         val (_, user) = account("default")
-        val result = user.execute("mutation { chargeWallet(id: \"${java.util.UUID.randomUUID()}\", amount: 1) { __typename } }")
+        val result = user.execute("mutation { chargeWallet(input: { id: \"${java.util.UUID.randomUUID()}\", amount: 1 }) { __typename } }")
         assertThat(result.classification).isEqualTo("FORBIDDEN")
         assertThat(result.extension("permission")).isEqualTo("global.chargeWallet")
     }
@@ -72,7 +72,7 @@ class PolicyTest : ApiTest() {
     fun `a role taken away after scheduling fails the operation with FORBIDDEN`() {
         val document = "mutation { createProductCategory(input: { name: \"late\" }) { __typename } }"
         val scheduled = graphql.execute(
-            "mutation(\$at: Instant!, \$doc: String!) { scheduleOperation(runAt: \$at, document: \$doc) { ... on ScheduledOperation { id } } }",
+            "mutation(\$at: Instant!, \$doc: String!) { scheduleOperation(input: { runAt: \$at, document: \$doc }) { ... on ScheduledOperation { id } } }",
             mapOf("at" to Instant.now().plus(Duration.ofSeconds(2)).toString(), "doc" to document),
         )
         val id = scheduled.get("scheduleOperation.id") as String
@@ -81,7 +81,7 @@ class PolicyTest : ApiTest() {
         var row: jakarta.persistence.Tuple? = null
         while (System.currentTimeMillis() < deadline) {
             row = seed { em.createQuery("select s.status, s.errorCode from ScheduledOperation s where s.id = :id", jakarta.persistence.Tuple::class.java).setParameter("id", java.util.UUID.fromString(id)).singleResult }
-            if (row.get(0).toString() != "PENDING") break
+            if (row.get(0).toString() !in setOf("PENDING", "RUNNING")) break
             Thread.sleep(200)
         }
         assertThat(row!!.get(0).toString()).isEqualTo("FAILED")

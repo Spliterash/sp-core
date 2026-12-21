@@ -49,14 +49,19 @@ class PermissionCatalogTest {
     }
 
     @Test
-    fun `relations, actions and global actions get their keys`() {
+    fun `restricted relations, subscribe, actions and global actions get their keys`() {
         val keys = keys(source(
             entity("Foo", "FooEntity", "ApiMutation.CREATE"),
-            "@Entity @Api(name = \"Bar\", mutations = [ApiMutation.CREATE]) class BarEntity : BaseEntity() { @Input @Connection(\"bars\") @ManyToOne @JoinColumn(foreignKey = ForeignKey(name = \"fk_bar_foo\")) lateinit var foo: FooEntity }",
+            "@Entity @Api(name = \"Bar\", mutations = [ApiMutation.CREATE]) class BarEntity : BaseEntity() { @Input @Connection(\"bars\", restricted = true) @ManyToOne @JoinColumn(foreignKey = ForeignKey(name = \"fk_bar_foo\")) lateinit var foo: FooEntity }",
+            "@Entity @Api(name = \"Baz\", mutations = [ApiMutation.CREATE]) class BazEntity : BaseEntity() { @Input @Connection(\"bazes\") @ManyToOne @JoinColumn(foreignKey = ForeignKey(name = \"fk_baz_foo\")) lateinit var foo: FooEntity }",
+            "@Entity @Api(name = \"Live\", subscribe = true) class LiveEntity : BaseEntity()",
             "class FooActions : EntityActions<FooEntity> { @Action fun claim(foo: FooEntity): FooEntity = foo }",
             "class Everything : GlobalActions { @Action fun launch(): Boolean = true }",
         ))
+        assertTrue("Live.subscribe" in keys, keys.toString())
+        assertFalse("Foo.subscribe" in keys, keys.toString())
         assertTrue("Foo.relations.bars" in keys, keys.toString())
+        assertFalse("Foo.relations.bazes" in keys, keys.toString())
         assertTrue("Foo.actions.claim" in keys, keys.toString())
         assertTrue("global.launch" in keys, keys.toString())
     }
@@ -78,11 +83,22 @@ class PermissionCatalogTest {
 
     @Test
     fun `a closed field has a read permission, and a write one only when it is an input`() {
-        val keys = keys(source(entity("Foo", "FooEntity", "ApiMutation.CREATE", "@Input @Restricted var mail: String? = null\n @Restricted var log: String? = null")))
+        val keys = keys(source(entity(
+            "Foo", "FooEntity", "ApiMutation.CREATE",
+            "@Input @Restricted var mail: String? = null\n @Restricted var log: String? = null\n @Input @Restricted(Restrict.WRITE) var prime: Boolean = false",
+        )))
         assertTrue("Foo.fields.mail.read" in keys && "Foo.fields.mail.write" in keys, keys.toString())
         assertTrue("Foo.fields.log.read" in keys, keys.toString())
         assertFalse("Foo.fields.log.write" in keys, keys.toString())
+        assertFalse("Foo.fields.prime.read" in keys, keys.toString())
+        assertTrue("Foo.fields.prime.write" in keys, keys.toString())
         assertFalse("Foo.fields.title.read" in keys, "a public field has no permission")
+    }
+
+    @Test
+    fun `an effective-nothing @Restricted annotation is rejected at compile time`() {
+        val noInput = runKsp(source(entity("Foo", "FooEntity", "ApiMutation.UPDATE", "@Restricted(Restrict.WRITE) var prime: Boolean = false")))
+        assertEquals(ExitCode.COMPILATION_ERROR, noInput.result.exitCode, noInput.result.messages)
     }
 
     @Test

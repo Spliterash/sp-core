@@ -25,6 +25,7 @@ postgresql-driver = "42.7.15"
 lettuce = "7.8.0.RELEASE"
 snakeyaml = "2.6"
 wiremock = "3.13.2"
+retrofit = "3.0.0"
 
 [libraries]
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
@@ -38,6 +39,7 @@ spring-boot-starter-security = { module = "org.springframework.boot:spring-boot-
 spring-boot-starter-oauth2-resource-server = { module = "org.springframework.boot:spring-boot-starter-oauth2-resource-server" }
 spring-boot-starter-oauth2-client = { module = "org.springframework.boot:spring-boot-starter-oauth2-client" }
 spring-boot-starter-webmvc = { module = "org.springframework.boot:spring-boot-starter-webmvc" }
+retrofit = { module = "com.squareup.retrofit2:retrofit", version.ref = "retrofit" }
 wiremock = { module = "org.wiremock:wiremock-standalone", version.ref = "wiremock" }
 context-propagation = { module = "io.micrometer:context-propagation" }
 spring-boot-starter-graphql = { module = "org.springframework.boot:spring-boot-starter-graphql" }

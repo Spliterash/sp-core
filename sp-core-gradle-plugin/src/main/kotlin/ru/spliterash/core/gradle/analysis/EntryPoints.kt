@@ -4,11 +4,6 @@ import org.objectweb.asm.tree.AnnotationNode
 import org.objectweb.asm.tree.ClassNode
 import org.objectweb.asm.tree.MethodNode
 
-internal enum class OperationKind { MUTATION, ACTION }
-
-/** A method the analysis starts from. [field] is the Mutation field name; null for actions. */
-internal class EntryPoint(val kind: OperationKind, val field: String?, val method: MethodRef)
-
 internal object EntryPoints {
     const val MUTATION_MAPPING = "Lorg/springframework/graphql/data/method/annotation/MutationMapping;"
     const val SCHEMA_MAPPING = "Lorg/springframework/graphql/data/method/annotation/SchemaMapping;"

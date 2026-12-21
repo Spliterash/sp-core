@@ -5,7 +5,7 @@ History is kept only for entities that are marked `@Audited` on purpose. The hig
 the startup with its name.
 
 ```kotlin
-// file: sp-core-example/src/main/kotlin/ru/spliterash/core/example/data/Catalog.kt
+// file: sp-core-example/src/main/kotlin/ru/spliterash/core/example/data/Promo.kt
 @Entity
 @Audited
 class Promo : BaseEntity() {
@@ -34,7 +34,7 @@ One revision per transaction that changed audited entities, in `history.revinfo`
 ## Reading history
 
 ```kotlin
-// file: sp-core-example/src/main/kotlin/ru/spliterash/core/example/data/PromoCases.kt
+// file: sp-core-example/src/main/kotlin/ru/spliterash/core/example/data/PromoHistory.kt
 @Component
 class PromoHistory(private val history: HistoryReader, private val restore: HistoryRestore) {
     /** The revisions of a promo, newest first. */

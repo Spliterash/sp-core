@@ -24,7 +24,35 @@ class LimitsTest : ApiTest() {
 
     @Test
     fun `introspection is refused only when the request asks for it`() {
-        assertThat(graphql.execute("{ __schema { queryType { name } } }").get("__schema.queryType.name")).isEqualTo("Query")
+        val standardIntrospection = """
+            query IntrospectionQuery {
+              __schema {
+                queryType { name }
+                mutationType { name }
+                types {
+                  ...FullType
+                }
+              }
+            }
+            fragment FullType on __Type {
+              kind name
+              fields(includeDeprecated: true) {
+                name
+                args { ...InputValue }
+                type { ...TypeRef }
+              }
+              inputFields { ...InputValue }
+            }
+            fragment InputValue on __InputValue {
+              name
+              type { ...TypeRef }
+            }
+            fragment TypeRef on __Type {
+              kind name
+              ofType { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name } } } } } } }
+            }
+        """.trimIndent()
+        assertThat(graphql.execute(standardIntrospection).get("__schema.queryType.name")).isEqualTo("Query")
         val refused = graphql.execute("{ __schema { queryType { name } } }", context = mapOf("spcore.noIntrospection" to true))
         assertThat(refused.classification).isEqualTo("FORBIDDEN")
     }

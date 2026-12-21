@@ -13,15 +13,7 @@ import org.testcontainers.utility.MountableFile
 import java.io.File
 import java.nio.file.Files
 import java.time.Duration
-
-/** How `pg-schema-diff` is run: the pinned image built from its sources, or a CLI binary that is already installed. */
-internal sealed interface PgSchemaDiffTool {
-    data object Docker : PgSchemaDiffTool
-    data class Binary(val file: File) : PgSchemaDiffTool
-}
-
-/** Result of one `pg-schema-diff plan`: the SQL on stdout (empty when the schemas are equal) or the failure text. */
-internal data class PlanResult(val sql: String, val exitCode: Int, val error: String)
+import java.util.concurrent.CompletableFuture
 
 /**
  * One throw-away PostgreSQL 17 container with any number of databases, plus the `pg-schema-diff` that compares them.
@@ -104,9 +96,10 @@ internal class PostgresLab(image: String, private val tool: PgSchemaDiffTool = P
         val port = postgres.getMappedPort(PostgreSQLContainer.POSTGRESQL_PORT)
         val full = args + dsnArgs { "postgres://$USER:$PASSWORD@$host:$port/$it?sslmode=disable" }.invoke(from, to, temp)
         val process = ProcessBuilder(listOf(binary.absolutePath) + full).start()
-        val errors = process.errorStream.bufferedReader().readText()
+        // Both at once: the process stops when the pipe nobody reads is full.
+        val errors = CompletableFuture.supplyAsync { process.errorStream.bufferedReader().readText() }
         val out = process.inputStream.bufferedReader().readText()
-        return PlanResult(out.trim(), process.waitFor(), errors.trim())
+        return PlanResult(out.trim(), process.waitFor(), errors.get().trim())
     }
 
     private fun dsnArgs(dsn: (String) -> String): (String, String, String) -> List<String> = { from, to, temp ->

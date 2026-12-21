@@ -1,73 +1,52 @@
 package ru.spliterash.core.keycloak
 
-import org.springframework.beans.factory.config.BeanPostProcessor
-import org.springframework.scheduling.TaskScheduler
+import io.micrometer.context.ContextSnapshot
+import io.micrometer.context.ContextSnapshotFactory
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.security.core.context.SecurityContextImpl
+import org.springframework.security.oauth2.jwt.Jwt
+import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.web.socket.CloseStatus
 import org.springframework.web.socket.TextMessage
 import org.springframework.web.socket.WebSocketHandler
 import org.springframework.web.socket.WebSocketMessage
-import org.springframework.web.socket.handler.WebSocketHandlerDecorator
-import org.springframework.web.socket.server.HandshakeHandler
-import org.springframework.web.socket.server.support.WebSocketHttpRequestHandler
 import org.springframework.web.socket.WebSocketSession
-import io.micrometer.context.ContextSnapshot
-import io.micrometer.context.ContextSnapshotFactory
-import org.aopalliance.intercept.MethodInterceptor
-import org.springframework.aop.framework.ProxyFactory
-import org.springframework.security.oauth2.jwt.Jwt
-import org.springframework.security.oauth2.jwt.JwtDecoder
+import org.springframework.web.socket.handler.WebSocketHandlerDecorator
 import ru.spliterash.core.security.principal.JwtRoles
 import ru.spliterash.core.security.principal.PrincipalAuthentication
 import ru.spliterash.core.security.principal.PrincipalResolver
 import ru.spliterash.core.security.principal.SecurityPrincipal
+import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
+import java.time.Clock
 import java.time.Instant
 import java.util.UUID
-import java.util.concurrent.ScheduledFuture
 
 /**
- * Puts the authentication around the GraphQL WebSocket handler of Spring. The handler builds its request handler around itself, so the
- * bean is proxied only to replace that request handler with one that holds the authenticating decorator; the bean keeps its type.
- */
-class WebSocketAuthenticationPostProcessor(
-    private val decoder: () -> JwtDecoder,
-    private val resolver: () -> PrincipalResolver,
-    private val properties: KeycloakProperties,
-    private val scheduler: TaskScheduler,
-) : BeanPostProcessor {
-    override fun postProcessAfterInitialization(bean: Any, beanName: String): Any {
-        if (bean.javaClass.name != "org.springframework.graphql.server.webmvc.GraphQlWebSocketHandler") return bean
-        return ProxyFactory(bean).also { factory ->
-            factory.isProxyTargetClass = true
-            factory.addAdvice(MethodInterceptor { call ->
-                val result = call.proceed()
-                if (call.method.name != "initWebSocketHttpRequestHandler" || result !is WebSocketHttpRequestHandler) return@MethodInterceptor result
-                val authenticating = WebSocketAuthentication(bean as WebSocketHandler, decoder, resolver, properties.roleClients, scheduler)
-                WebSocketHttpRequestHandler(authenticating, call.arguments[0] as HandshakeHandler).also { it.setHandshakeInterceptors(result.handshakeInterceptors) }
-            })
-        }.proxy
-    }
-}
-
-/**
- * The token of a GraphQL WebSocket connection travels in the payload of `connection_init` (`Authorization: Bearer …`), because a browser
- * cannot set headers on a WebSocket. A bad token closes the connection with 4401; a good one is remembered, applied to every message of
- * the connection, and the connection is closed with 4401 when the token expires. A connection with no token is anonymous.
+ * Authenticates a `graphql-transport-ws` connection using the JWT from `connection_init` (`Authorization: Bearer …`).
+ * Follows the `graphql-ws` specification:
+ * - invalid or expired tokens on `connection_init` close the socket with non-fatal `4403: Forbidden`;
+ * - established connections and active subscriptions are NOT closed on a server timer when `exp` passes;
+ * - each new `subscribe` checks whether the session's JWT has expired and closes with `4403: Forbidden` if it has,
+ *   letting compliant `graphql-ws` clients silently refresh the token and reconnect without dropping subscriptions.
+ * A connection with no token is anonymous.
  */
 class WebSocketAuthentication(
     delegate: WebSocketHandler,
     private val decoder: () -> JwtDecoder,
     private val resolver: () -> PrincipalResolver,
     private val roleClients: List<String>,
-    private val scheduler: TaskScheduler,
+    private val clock: Clock = Clock.systemUTC(),
 ) : WebSocketHandlerDecorator(delegate) {
     private val mapper = JsonMapper.builder().build()
 
     override fun handleMessage(session: WebSocketSession, message: WebSocketMessage<*>) {
-        if (message is TextMessage && isConnectionInit(message.payload)) {
-            if (!authenticate(session, message.payload)) return
+        if (message is TextMessage) {
+            val root = runCatching { mapper.readTree(message.payload) }.getOrNull()
+            when (root?.get("type")?.asString()) {
+                "connection_init" -> if (!authenticate(session, root)) return
+                "subscribe" -> if (!ensureNotExpired(session)) return
+            }
         }
         val principal = session.attributes[PRINCIPAL] as? SecurityPrincipal ?: SecurityPrincipal.ANONYMOUS
         val previous = SecurityContextHolder.getContext()
@@ -84,15 +63,8 @@ class WebSocketAuthentication(
         }
     }
 
-    override fun afterConnectionClosed(session: WebSocketSession, closeStatus: CloseStatus) {
-        (session.attributes.remove(EXPIRY) as? ScheduledFuture<*>)?.cancel(false)
-        super.afterConnectionClosed(session, closeStatus)
-    }
-
-    private fun isConnectionInit(text: String) = text.contains("connection_init") && runCatching { mapper.readTree(text).get("type")?.asString() == "connection_init" }.getOrDefault(false)
-
-    private fun authenticate(session: WebSocketSession, text: String): Boolean {
-        val header = mapper.readTree(text).get("payload")?.let { it.get("Authorization") ?: it.get("authorization") }?.asString() ?: return true
+    private fun authenticate(session: WebSocketSession, root: JsonNode): Boolean {
+        val header = root.get("payload")?.let { it.get("Authorization") ?: it.get("authorization") }?.asString() ?: return true
         val token = header.removePrefix("Bearer ").trim()
         val jwt: Jwt
         val principal: SecurityPrincipal
@@ -101,21 +73,28 @@ class WebSocketAuthentication(
             UUID.fromString(jwt.subject)
             principal = resolver().fromJwt(jwt, JwtRoles.of(jwt, roleClients))
         } catch (e: Exception) {
-            session.close(CloseStatus(CLOSE_UNAUTHORIZED, "Unauthorized"))
+            session.close(CloseStatus(CLOSE_FORBIDDEN, "Forbidden"))
             return false
         }
         session.attributes[PRINCIPAL] = principal
-        jwt.expiresAt?.let { exp ->
-            session.attributes[EXPIRY] = scheduler.schedule({ runCatching { session.close(CloseStatus(CLOSE_UNAUTHORIZED, "Token expired")) } }, maxOf(exp, Instant.now()))
+        jwt.expiresAt?.let { session.attributes[EXPIRES_AT] = it }
+        return true
+    }
+
+    private fun ensureNotExpired(session: WebSocketSession): Boolean {
+        val exp = session.attributes[EXPIRES_AT] as? Instant ?: return true
+        if (!exp.isAfter(clock.instant())) {
+            session.close(CloseStatus(CLOSE_FORBIDDEN, "Forbidden"))
+            return false
         }
         return true
     }
 
     companion object {
-        /** The close code of a connection whose token is missing, invalid or expired. */
-        const val CLOSE_UNAUTHORIZED = 4401
+        /** Standard non-fatal `graphql-transport-ws` close code for rejected or expired authentication (`4403: Forbidden`). */
+        const val CLOSE_FORBIDDEN = 4403
         private const val PRINCIPAL = "spcore.principal"
-        private const val EXPIRY = "spcore.expiry"
+        private const val EXPIRES_AT = "spcore.expiresAt"
         private const val SNAPSHOT_REFRESHED = "spcore.snapshot"
         private val SNAPSHOT = ContextSnapshot::class.java.name
     }

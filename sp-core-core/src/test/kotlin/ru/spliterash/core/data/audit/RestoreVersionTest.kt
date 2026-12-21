@@ -81,9 +81,10 @@ class RestoreVersionTest : AuditTest() {
     }
 
     @Test
-    fun `a missing expected version for an existing record is refused`() {
-        val doc = newDoc("v")
-        val created = history.history(Doc::class.java, doc.id).single().revision
-        assertThatThrownBy { restore.restoreVersion(Doc::class.java, doc.id, created, expectedVersion = null) }.isInstanceOf(ValidationFailedException::class.java)
+    fun `omitting expected version restores an existing record without version check`() {
+        val (doc, target) = docAtVersionFive()
+        restore.restoreVersion(Doc::class.java, doc.id, target, expectedVersion = null)
+        assertThat(jdbc.queryForObject("select price from doc where id = ?", Int::class.java, doc.id)).isEqualTo(100)
+        assertThat(versionOf(doc.id)).isEqualTo(6)
     }
 }

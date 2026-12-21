@@ -22,7 +22,7 @@ class ShopPurchaseTest : ApiTest() {
     private fun state(id: String) = graphql.execute("{ shopPurchase(id: \"$id\") { state stateEnteredAt stateDeadline } }").get("shopPurchase")
 
     private fun fire(action: String, id: String, by: GraphQlHarness = graphql) =
-        by.execute("mutation { $action(id: \"$id\") { __typename ... on ShopPurchase { state } ... on IllegalTransition { event from failedGuards } } }")
+        by.execute("mutation { $action(input: { id: \"$id\" }) { __typename ... on ShopPurchase { state } ... on IllegalTransition { event from failedGuards } } }")
 
     @Test
     fun `a new purchase is in the initial state with its deadline, and the machine fields are not in the input`() {
@@ -61,7 +61,7 @@ class ShopPurchaseTest : ApiTest() {
     fun `the state field carries the machine in the schema`() {
         val directive = (graphql.execute("{ __type(name: \"ShopPurchase\") { fields { name } } }").get("__type.fields") as List<*>).map { (it as Map<*, *>)["name"] }
         assertThat(directive).contains("state", "stateEnteredAt", "stateDeadline", "transitions")
-        val committed = java.io.File("schema.graphqls").readText()
+        val committed = javaClass.getResource("/META-INF/sp-core/schema.graphqls")!!.readText()
         assertThat(committed).contains("directive @stateMachine(initial: String!, name: String!, terminal: [String!]!) on FIELD_DEFINITION")
         assertThat(committed).contains("@stateMachine(initial : \"NEW\", name : \"ShopPurchaseMachine\", terminal : [\"CANCELLED\", \"DELIVERED\"])")
     }

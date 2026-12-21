@@ -7,18 +7,35 @@ import org.springframework.core.env.MapPropertySource
 
 /**
  * The observability defaults of an sp-core application; its own configuration overrides any of them (the source has the
- * lowest priority). The profile `dev` keeps the plain text log.
+ * lowest priority). Plain text logging is kept in the `dev` and `local` profiles, when ANSI output is forced (IDE runs),
+ * or when an interactive console (TTY) is attached; non-interactive containers get ECS JSON by default.
  */
 class ObservabilityDefaults : EnvironmentPostProcessor {
     override fun postProcessEnvironment(environment: ConfigurableEnvironment, application: SpringApplication) {
+        apply(environment, consoleAttached = System.console() != null)
+    }
+
+    internal fun apply(environment: ConfigurableEnvironment, consoleAttached: Boolean) {
         if (environment.propertySources.contains(NAME)) return
         val defaults = LinkedHashMap(DEFAULTS)
-        if (!environment.activeProfiles.contains("dev")) defaults["logging.structured.format.console"] = "ecs"
+        if (isPlainConsole(environment, consoleAttached)) {
+            // Drop Boot's wide empty `[   ]` trace/span padding in interactive/IDE plain-text logs.
+            defaults["logging.pattern.correlation"] = ""
+        } else {
+            defaults["logging.structured.format.console"] = "ecs"
+        }
         environment.propertySources.addLast(MapPropertySource(NAME, defaults))
+    }
+
+    private fun isPlainConsole(environment: ConfigurableEnvironment, consoleAttached: Boolean): Boolean {
+        if (environment.activeProfiles.any { it in PLAIN_PROFILES }) return true
+        if (environment.getProperty("spring.output.ansi.enabled").equals("always", ignoreCase = true)) return true
+        return consoleAttached
     }
 
     companion object {
         const val NAME = "spCoreObservabilityDefaults"
+        val PLAIN_PROFILES = setOf("dev", "local")
 
         // region:defaults
         val DEFAULTS: Map<String, Any> = mapOf(
@@ -35,6 +52,8 @@ class ObservabilityDefaults : EnvironmentPostProcessor {
             // The ECS format of Boot writes the MDC keys of the tracer as they are; the standard names are trace.id and span.id.
             "logging.structured.json.rename.traceId" to "trace.id",
             "logging.structured.json.rename.spanId" to "span.id",
+            // Envers prints one INFO line per audited entity at startup.
+            "logging.level.org.hibernate.envers.configuration.internal.metadata.AuditMetadataGenerator" to "WARN",
         )
         // endregion:defaults
     }

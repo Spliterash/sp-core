@@ -67,6 +67,24 @@
      "restricted": true
     },
     {
+     "name": "prime",
+     "type": {
+      "kind": "BOOLEAN",
+      "name": "Boolean",
+      "class": "kotlin.Boolean",
+      "list": false,
+      "nullable": false
+     },
+     "input": true,
+     "required": false,
+     "connection": null,
+     "refTarget": null,
+     "acyclic": false,
+     "fk": null,
+     "restricted": false,
+     "restrictedWrite": true
+    },
+    {
      "name": "level",
      "type": {
       "kind": "INT",
@@ -203,7 +221,28 @@
      "restricted": false
     }
    ],
-   "constraints": []
+   "constraints": [],
+   "extras": [
+    {
+     "mutation": "UPDATE",
+     "class": "fx.AccountUpdateExtra",
+     "fields": [
+      {
+       "name": "forceSync",
+       "type": {
+        "kind": "BOOLEAN",
+        "name": "Boolean",
+        "class": "kotlin.Boolean",
+        "list": false,
+        "nullable": false
+       },
+       "required": false,
+       "refTarget": null,
+       "restrictedWrite": true
+      }
+     ]
+    }
+   ]
   }
  ],
  "enums": [
@@ -266,10 +305,35 @@
    "conditional": false
   },
   {
+   "key": "Account.subscribe",
+   "type": "Account",
+   "operation": "subscribe",
+   "conditional": false
+  },
+  {
    "key": "Account.fields.mail.read",
    "type": "Account",
    "operation": "fields.mail.read",
    "conditional": true
+  },
+  {
+   "key": "Account.fields.prime.write",
+   "type": "Account",
+   "operation": "fields.prime.write",
+   "conditional": true
+  },
+  {
+   "key": "Account.fields.forceSync.write",
+   "type": "Account",
+   "operation": "fields.forceSync.write",
+   "conditional": true
+  }
+ ],
+ "securityPredicates": [
+  {
+   "entity": "Account",
+   "name": "active",
+   "class": "fx.ActiveAccountPredicate"
   }
  ],
  "operations": []

@@ -31,6 +31,28 @@ class CallEdgesTest {
     }
 
     @Test
+    fun `an inherited method calls the overrides of the class it was called on`() {
+        val (result, _) = analyze(ERRORS, """
+            package app
+            abstract class Machine {
+                private var table: Int? = null
+                val definition: Int get() = table ?: synchronized(this) { table ?: define().also { table = it } }
+                abstract fun define(): Int
+                fun fire() { step() }
+                private fun step() { println(definition) }
+            }
+            class OrderMachine : Machine() { override fun define(): Int { throw NoMoneyException() } }
+            class SeasonMachine : Machine() { override fun define(): Int { throw NotFoundException() } }
+            class Mut(private val order: OrderMachine, private val any: Machine) {
+                @MutationMapping fun pay(): Order { order.fire(); return Order() }
+                @MutationMapping fun all(): Order { any.fire(); return Order() }
+            }
+        """)
+        assertEquals(listOf("NoMoney"), result.errorsOf("pay"))
+        assertEquals(listOf("NoMoney", "NotFound"), result.errorsOf("all"))
+    }
+
+    @Test
     fun `constructors and private functions are followed`() {
         val (result, _) = analyze(ERRORS, """
             package app

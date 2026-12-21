@@ -1,5 +1,6 @@
 package ru.spliterash.core.example.api
 
+import ru.spliterash.core.annotations.ApiQuery
 import jakarta.persistence.EntityManager
 import org.springframework.graphql.data.method.annotation.Argument
 import org.springframework.graphql.data.method.annotation.QueryMapping
@@ -24,4 +25,14 @@ class CatalogMappings(private val entityManager: EntityManager) {
             val root = query.from(CatalogProduct::class.java)
             entityManager.createQuery(query.select(cb.count(root)).where(cb.gt(root.get<Int>("price"), it))).singleResult
         }
+
+    /** The highest price of the catalog; needs `Product.queries.highestPrice`. */
+    @QueryMapping
+    @ApiQuery(CatalogProduct::class, "highestPrice")
+    @Transactional(readOnly = true)
+    fun highestProductPrice(): Int? {
+        val cb = entityManager.criteriaBuilder
+        val query = cb.createQuery(Int::class.javaObjectType)
+        return entityManager.createQuery(query.select(cb.max(query.from(CatalogProduct::class.java).get("price")))).singleResult
+    }
 }

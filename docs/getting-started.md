@@ -11,14 +11,13 @@ git switch v2
 ./gradlew :sp-core-example:build
 ```
 
-The build compiles the example, runs `spCoreAssembleSchema`, and `spCoreVerifySchema` (part of `check`) compares the
-result with the committed `sp-core-example/schema.graphqls`.
+The build compiles the example and runs `spCoreAssembleSchema` (part of `check`); the schema is not committed.
 
 ## See the schema and the manifest
 
 ```bash
 ./gradlew :sp-core-example:spCoreAssembleSchema
-git diff --exit-code sp-core-example/schema.graphqls   # empty: the committed schema is current
+cat sp-core-example/build/sp-core/schema.graphqls
 cat sp-core-example/build/generated/sp-core/resources/META-INF/sp-core/manifest.json
 jar tf sp-core-example/build/libs/sp-core-example-0.1.0-SNAPSHOT.jar | grep manifest.json
 ```
@@ -26,8 +25,7 @@ jar tf sp-core-example/build/libs/sp-core-example-0.1.0-SNAPSHOT.jar | grep mani
 ## Change an error and see the schema follow
 
 1. In `sp-core-example/.../ChargeWallet.kt` throw another `DomainErrorException` subclass.
-2. `./gradlew :sp-core-example:check` fails: `schema.graphqls is out of date`.
-3. `./gradlew :sp-core-example:spCoreUpdateSchema` rewrites the file; commit it.
+2. `./gradlew :sp-core-example:spCoreAssembleSchema` writes the new union into `sp-core-example/build/sp-core/schema.graphqls`.
 
 ## Use in your own project
 

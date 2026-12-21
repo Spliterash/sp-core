@@ -20,7 +20,7 @@ class KeycloakAdminClientTest {
     private val server = WireMockServer(options().dynamicPort())
     private val id = UUID.randomUUID()
 
-    private fun client(readTimeout: Duration = Duration.ofSeconds(5)) = RestKeycloakAdminClient(KeycloakProperties.Admin().also {
+    private fun client(readTimeout: Duration = Duration.ofSeconds(5)) = OkHttpKeycloakAdminClient(KeycloakProperties.Admin().also {
         it.baseUrl = "http://localhost:" + server.port()
         it.realm = "test"
         it.clientId = "backend"
@@ -71,5 +71,28 @@ class KeycloakAdminClientTest {
     fun `a refused token is KeycloakUnavailableException`() {
         server.stubFor(post(urlEqualTo("/realms/test/protocol/openid-connect/token")).willReturn(aResponse().withStatus(401).withHeader("Content-Type", "application/json").withBody("{\"error\":\"unauthorized_client\"}")))
         assertThatThrownBy { client().findUser(id) }.isInstanceOf(KeycloakUnavailableException::class.java)
+    }
+
+    @Test
+    fun `logs out a user, treats 404 as no-op, and fails on 503`() {
+        server.stubFor(
+            post(urlEqualTo("/admin/realms/test/users/$id/logout"))
+                .withHeader("Authorization", equalTo("Bearer admin-token"))
+                .willReturn(aResponse().withStatus(204)),
+        )
+        client().logoutUser(id)
+        server.verify(1, postRequestedFor(urlEqualTo("/admin/realms/test/users/$id/logout")))
+
+        server.stubFor(post(urlEqualTo("/admin/realms/test/users/$id/logout")).willReturn(aResponse().withStatus(404)))
+        client().logoutUser(id)
+
+        server.stubFor(post(urlEqualTo("/admin/realms/test/users/$id/logout")).willReturn(aResponse().withStatus(503)))
+        assertThatThrownBy { client().logoutUser(id) }.isInstanceOf(KeycloakUnavailableException::class.java)
+    }
+
+    @Test
+    fun `derives admin base-url and realm from real-uri or issuer-uri`() {
+        assertThat(KeycloakRealmUri.parse("https://auth.example.com/realms/cherrypizza/")).isEqualTo("https://auth.example.com" to "cherrypizza")
+        assertThat(KeycloakRealmUri.parse("http://keycloak:8080/auth/realms/main")).isEqualTo("http://keycloak:8080/auth" to "main")
     }
 }

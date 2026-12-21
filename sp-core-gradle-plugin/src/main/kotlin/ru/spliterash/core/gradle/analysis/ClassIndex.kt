@@ -4,11 +4,6 @@ import org.objectweb.asm.Opcodes
 import org.objectweb.asm.tree.ClassNode
 import org.objectweb.asm.tree.MethodNode
 
-/** A method identified by owner, name and descriptor. [key] is the JVM signature used in the manifest. */
-internal data class MethodRef(val owner: String, val name: String, val desc: String) {
-    val key: String get() = "$owner.$name$desc"
-}
-
 /** Class hierarchy and method lookup (class hierarchy analysis) over the analysed scope. */
 internal class ClassIndex(classes: Collection<ClassNode>) {
     val byName: Map<String, ClassNode> = LinkedHashMap<String, ClassNode>().also { m -> classes.forEach { m.putIfAbsent(it.name, it) } }

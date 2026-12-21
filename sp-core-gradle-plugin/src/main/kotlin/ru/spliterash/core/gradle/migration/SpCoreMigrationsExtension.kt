@@ -1,16 +1,9 @@
 package ru.spliterash.core.gradle.migration
 
-import org.gradle.api.Action
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
-import javax.inject.Inject
-
-/** `spCore { migrations { ... } }` of an application project. */
-abstract class SpCoreExtension @Inject constructor(private val migrationsExtension: SpCoreMigrationsExtension) {
-    fun migrations(action: Action<SpCoreMigrationsExtension>) = action.execute(migrationsExtension)
-}
 
 abstract class SpCoreMigrationsExtension {
     /** Packages scanned for `@Entity`; the audit revision entity of sp-core is always included. */

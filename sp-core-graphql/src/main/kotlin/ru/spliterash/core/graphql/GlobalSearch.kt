@@ -13,12 +13,9 @@ import ru.spliterash.core.security.policy.Access
 import ru.spliterash.core.security.policy.AccessPolicy
 import java.util.UUID
 
-/** One result of the global search; the entity is loaded in a batch only when it is selected. */
-class SearchHit(val type: String, val id: UUID, val title: String, val score: Double)
-
 /**
  * The search over every \`@Searchable\` entity the caller may read without a condition, in one SQL statement: the entities are
- * a \`union all\`, ordered by the relevance of the best field.
+ * a \`union all\`, ordered by the relevance of the best field. A closed field is searched only by those who may read it in every row.
  */
 class GlobalSearch(
     private val entityManager: jakarta.persistence.EntityManager,
@@ -30,16 +27,17 @@ class GlobalSearch(
 ) {
     fun search(text: String, types: List<String>?, first: Int): List<SearchHit> {
         if (first !in 1..properties.maxPageSize) throw BadRequestException("first must be between 1 and ${properties.maxPageSize}")
-        val candidates = manifest.entities.filter { it.searchable.isNotEmpty() && (types == null || it.name in types) }
-            .filter { policy.grant(Perms.read(it.name)) != Access.None }
+        val candidates = manifest.entities.filter { (types == null || it.name in types) && policy.grant(Perms.read(it.name)) != Access.None }
+            .map { entity -> entity to entity.searchable.filter { !registry().entity(entity.name).field(it).restricted || policy.isUnconditional(Perms.fieldRead(entity.name, it)) } }
+            .filter { it.second.isNotEmpty() }
         if (candidates.isEmpty() || text.isBlank()) return emptyList()
         return reads.readOnly {
             val cb = entityManager.criteriaBuilder as HibernateCriteriaBuilder
-            val parts = candidates.map { entity ->
+            val parts = candidates.map { (entity, fields) ->
                 val descriptor = registry().entity(entity.name)
                 val q = cb.createTupleQuery()
                 val root = q.from(descriptor.entityClass)
-                val columns = entity.searchable.map { root.get<String>(it) }
+                val columns = fields.map { root.get<String>(it) }
                 val score = columns.map<Expression<String>, Expression<Double>> { cb.searchRank(it, text) }.reduce { a, b -> cb.function("greatest", Double::class.javaObjectType, a, b) }
                 q.multiselect(
                     cb.literal(entity.name).alias("hit_type"),
@@ -49,7 +47,7 @@ class GlobalSearch(
                 )
                 val matches = cb.or(*columns.map<Expression<String>, Predicate> { cb.search(it, text) }.toTypedArray())
                 // A row the caller may read only under a condition is found only when it satisfies the condition.
-                q.where(policy.predicate(Perms.read(entity.name), root, cb)?.let { cb.and(matches, it) } ?: matches)
+                q.where(policy.predicate(Perms.read(entity.name), root, cb, q)?.let { cb.and(matches, it) } ?: matches)
                 q
             }
             val union = if (parts.size == 1) parts.single() else cb.unionAll(parts.first(), *parts.drop(1).toTypedArray())

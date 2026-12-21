@@ -15,13 +15,6 @@ import java.io.File
 import java.io.StringReader
 import java.security.MessageDigest
 
-/** What the build knows about the permission catalog: keys, and whether a condition is allowed on each. */
-internal class CatalogModel(val conditional: Map<String, Boolean>, val hash: String) {
-    val keys get() = conditional.keys
-}
-
-internal class PolicyResult(val policy: Map<String, Any?>?, val errors: List<String>)
-
 /**
  * Parses the role files (`roles/` directory), checks every key, name and condition against the permission catalog and the metamodel, and compiles the roles
  * into the structure the runtime reads. Every problem of every file is collected, each with `file:line:column`.
@@ -33,7 +26,7 @@ internal object RolePolicyBuilder {
     private val OPERATIONS = listOf("read", "create", "update", "delete", "history")
     private val ENUMERATIONS = listOf("relations", "queries", "subscriptions")
     private val TOP_KEYS = listOf("role", "extends", "grants", "global")
-    private val BLOCK_KEYS = OPERATIONS + listOf("list") + ENUMERATIONS + listOf("actions", "fields")
+    private val BLOCK_KEYS = OPERATIONS + listOf("list", "subscribe") + ENUMERATIONS + listOf("actions", "fields")
 
     fun catalog(model: ApiModel): CatalogModel {
         val generated = model.permissions.associate { it.key to it.conditional }
@@ -41,7 +34,11 @@ internal object RolePolicyBuilder {
         return CatalogModel(generated + BUILTIN_GLOBALS.associate { "global.$it" to false }, hash)
     }
 
-    fun metamodel(model: ApiModel) = Metamodel(model.entities.associateBy { it.name }, model.enums.associate { it.name to it.values })
+    fun metamodel(model: ApiModel) = Metamodel(
+        model.entities.associateBy { it.name },
+        model.enums.associate { it.name to it.values },
+        model.securityPredicates.groupBy({ it.entity }, { it.name }).mapValues { it.value.toSet() },
+    )
 
     fun build(rolesDirectory: File?, model: ApiModel): PolicyResult {
         val catalog = catalog(model)
@@ -147,6 +144,7 @@ internal object RolePolicyBuilder {
             when (val name = key.value) {
                 in OPERATIONS -> grant("${type}.${name}", type, key, value, out)
                 "list" -> grant("${type}.list", type, key, value, out)
+                "subscribe" -> grant("${type}.subscribe", type, key, value, out)
                 in ENUMERATIONS -> mapping(value, "'${name}'")?.let { m -> for ((k, v) in entries(m, null, "").values) grant("${type}.${name}.${(k as ScalarNode).value}", type, k as ScalarNode, v, out) }
                 "actions" -> mapping(value, "'actions'")?.let { m -> for ((k, v) in entries(m, null, "").values) grant("${type}.actions.${(k as ScalarNode).value}", type, k as ScalarNode, v, out) }
                 "fields" -> mapping(value, "'fields'")?.let { fields(type, it, out) }
@@ -164,9 +162,11 @@ internal object RolePolicyBuilder {
                     continue
                 }
                 val f = entity.fields.firstOrNull { it.name == field }
+                val extraField = if (f == null) entity.extras.flatMap { it.fields }.firstOrNull { it.name == field } else null
                 when {
-                    f == null -> { error(key, "'${type}' has no field '${field}'"); continue }
-                    !f.restricted -> { error(key, "the field '${field}' of '${type}' is public (not @Restricted): it needs no grant"); continue }
+                    f == null && extraField == null -> { error(key, "'${type}' has no field '${field}'"); continue }
+                    f != null && !f.restrictedRead && !f.restrictedWrite -> { error(key, "the field '${field}' of '${type}' is public (not @Restricted): it needs no grant"); continue }
+                    extraField != null && !extraField.restrictedWrite -> { error(key, "the field '${field}' of '${type}' is public (not @Restricted): it needs no grant"); continue }
                 }
                 val block = mapping(value, "'${field}'") ?: continue
                 for ((k2, v2) in entries(block, listOf("read", "write"), "a key of the field '${field}' (read or write)").values) {
@@ -222,6 +222,7 @@ internal object RolePolicyBuilder {
                 operation in listOf("create", "update", "delete") -> "'${type}' has no ${operation} mutation"
                 operation == "history" -> "'${type}' is not audited (@Audited), it has no history"
                 operation.endsWith(".write") -> "the field is not an @Input of '${type}', it cannot be written"
+                operation.endsWith(".read") -> "the field of '${type}' is readable without a grant (@Restricted(Restrict.WRITE))"
                 else -> "'${type}' has no permission '${operation}'"
             }
             return "${hint} (permissions of ${type}: ${known.joinToString()})"

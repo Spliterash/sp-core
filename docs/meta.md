@@ -5,13 +5,13 @@ at most one meta of each type, the database guarantees it with a unique `holder_
 extends `MetaEntity<Holder>` and is marked `@Meta`:
 
 ```kotlin
-// include: sp-core-example/src/main/kotlin/ru/spliterash/core/example/shop/ShopItem.kt#shop-item-meta
+// include: sp-core-example/src/main/kotlin/ru/spliterash/core/example/shop/ShopItemWeaponMeta.kt#shop-item-weapon-meta
 @Entity
 @Audited
 @Meta(holder = ShopItem::class, mutations = true)
 class ShopItemWeaponMeta : MetaEntity<ShopItem>() {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(unique = true, foreignKey = ForeignKey(name = "fk_shop_item_weapon_meta_holder"))
+    @JoinColumn(unique = true)
     override lateinit var holder: ShopItem
 
     @Input
@@ -20,25 +20,31 @@ class ShopItemWeaponMeta : MetaEntity<ShopItem>() {
     @Input
     var damage: Int = 0
 }
+```
 
+```kotlin
+// include: sp-core-example/src/main/kotlin/ru/spliterash/core/example/shop/ShopItemExpireMeta.kt#shop-item-expire-meta
 @Entity
 @Audited
 @Meta(holder = ShopItem::class, mutations = true)
 class ShopItemExpireMeta : MetaEntity<ShopItem>() {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(unique = true, foreignKey = ForeignKey(name = "fk_shop_item_expire_meta_holder"))
+    @JoinColumn(unique = true)
     override lateinit var holder: ShopItem
 
     @Input
     var days: Int = 30
 }
+```
 
+```kotlin
+// include: sp-core-example/src/main/kotlin/ru/spliterash/core/example/shop/ShopPurchaseErrorMeta.kt#shop-purchase-error-meta
 /** Closed and without mutations: written by the application's own code, read only with `fields.errorMeta.read` on the purchase. */
 @Entity
 @Meta(holder = ShopPurchase::class, restricted = true)
 class ShopPurchaseErrorMeta : MetaEntity<ShopPurchase>() {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(unique = true, foreignKey = ForeignKey(name = "fk_shop_purchase_error_meta_holder"))
+    @JoinColumn(unique = true)
     override lateinit var holder: ShopPurchase
 
     lateinit var reason: String
@@ -49,7 +55,7 @@ class ShopPurchaseErrorMeta : MetaEntity<ShopPurchase>() {
 
 `@Meta(holder, mutations = false, restricted = false)` and the rules of the build:
 
-- the holder is an `@Api` entity; the meta declares the `holder` column with `@JoinColumn(unique = true, foreignKey = …)`;
+- the holder is an `@Api` entity; the meta declares the `holder` column with `@JoinColumn(unique = true)`;
 - two metas of one holder must not give the same field name, and the name must not be a property of the holder;
 - a meta of an `@Audited` holder is `@Audited` too: its revisions go to the change group of the operation on the holder;
 - `mutations = true` needs `ApiMutation.UPDATE` on the holder.
@@ -66,8 +72,8 @@ not selected costs none.
 
 ## Mutations
 
-Only with `mutations = true`: `attach<Meta>(<holder>Id, input)`, `update<Meta>(<holder>Id, expectedVersion, input)` and
-`detach<Meta>(<holder>Id, expectedVersion)` (returns the holder). All need the permission `update` of the holder, with its condition.
+Only with `mutations = true`: `attach<Meta>(input: { <holder>Id, ...fields of the meta })`, `update<Meta>(<holder>Id, expectedVersion, input)` and
+`detach<Meta>(input: { <holder>Id, expectedVersion })` (returns the holder). All need the permission `update` of the holder, with its condition.
 A second `attach` is `ValidationFailed` with `path: ["<holder>Id"]` and the code `META_ALREADY_ATTACHED`; a missing meta is
 `NotFound` with the type of the meta; the version is the version of the meta, the version of the holder never changes.
 

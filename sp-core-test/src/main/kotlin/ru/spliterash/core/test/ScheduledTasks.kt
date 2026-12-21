@@ -2,9 +2,6 @@ package ru.spliterash.core.test
 
 import com.github.kagkarlsson.scheduler.Scheduler
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerOverrides
-import com.github.kagkarlsson.scheduler.task.CompletionHandler
-import com.github.kagkarlsson.scheduler.task.ExecutionContext
-import com.github.kagkarlsson.scheduler.task.TaskInstance
 import com.github.kagkarlsson.scheduler.task.Task
 import com.github.kagkarlsson.scheduler.testhelper.ManualScheduler
 import com.github.kagkarlsson.scheduler.testhelper.SettableClock
@@ -68,19 +65,4 @@ public class ScheduledTasks(
             s.executeQuery().use { rs -> generateSequence { if (rs.next()) rs.getString(1) else null }.toList() }
         }
     }
-}
-
-/** Former name of [ScheduledTasks]. */
-@Deprecated("Renamed", ReplaceWith("ScheduledTasks"))
-public typealias OutboxDrain = ScheduledTasks
-
-/** The scheduler swallows the exception of a task after handing it to the failure handler; this keeps it for the test. */
-private class Capturing(private val inner: Task<Any>, private val failures: MutableList<Throwable>) : Task<Any> by inner {
-    override fun execute(taskInstance: TaskInstance<Any>, executionContext: ExecutionContext): CompletionHandler<Any> =
-        try {
-            inner.execute(taskInstance, executionContext)
-        } catch (t: Throwable) {
-            failures += t
-            throw t
-        }
 }

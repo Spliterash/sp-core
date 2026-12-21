@@ -3,7 +3,7 @@
 Every stored entity extends `BaseEntity` (`:sp-core-core`).
 
 ```kotlin
-// file: sp-core-example/src/main/kotlin/ru/spliterash/core/example/data/Catalog.kt
+// file: sp-core-example/src/main/kotlin/ru/spliterash/core/example/data/Product.kt
 @Entity
 class Product : BaseEntity() {
     lateinit var title: String

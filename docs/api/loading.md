@@ -12,18 +12,18 @@ Hibernate `StatementInspector`; the numbers below are asserted in `QueryTest`, `
 | `search(query: ...)` | 1 (`union all` of the searchable entities), +1 per entity type when `entity` is selected |
 | a query above the limits | 0 |
 
-The selection is analysed before the query: to-one references down to `spcore.graphql.fetch-join-depth` (3) that select more than
+The selection is analysed before the query: to-one references down to `sp-core.graphql.fetch-join-depth` (3) that select more than
 `id` are fetched with a join that the filter and the order reuse (one join per path). To-many relations are loaded in batches by a
 window CTE (`totalCount` of relations by one `group by`). Deeper or remaining references go through a DataLoader per type
 (`entity.<Type>`, one `where id in (...)`) inside a `readOnly` transaction, which a read replica can serve.
 
 ## Limits
 
-`spcore.graphql.max-depth` (12) and `max-complexity` (5000) are checked before any data fetcher runs. The cost of a field is 1,
+`sp-core.graphql.max-depth` (12) and `max-complexity` (20000) are checked before any data fetcher runs. The cost of a field is 1,
 a connection costs its page size times the cost of what is selected in it. A refused query is `QUERY_TOO_COMPLEX` with
 `extensions.actual` and `extensions.limit`. The request header `x-disable-introspection` refuses `__schema`/`__type` with `FORBIDDEN`.
 
-## Not in this version
+## Rights on a joined reference
 
-The per-record decision of a conditional right on a joined reference (`FORBIDDEN` for part of the records at the same number
-of statements) needs the policy of the security module; today a reference is checked with the type-level `read`.
+A conditional `read` of the target is decided for every row in memory: the rows that fail are `FORBIDDEN` for that field only, and the
+number of statements does not change. An id-only reference is neither loaded nor checked. Example: `ReferenceAccessTest`.

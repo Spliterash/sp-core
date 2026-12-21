@@ -39,7 +39,7 @@ class ShopMetaTest : ApiTest() {
 
     private fun count(sql: String) = jdbc.queryForObject(sql, Int::class.java)!!
 
-    private val attach = "mutation(\$id: ID!, \$i: CreateShopItemWeaponMetaInput!) { attachShopItemWeaponMeta(shopItemId: \$id, input: \$i) { __typename ... on ShopItemWeaponMeta { id version weapon damage } ... on ValidationFailed { violations { path code } } } }"
+    private val attach = "mutation(\$i: AttachShopItemWeaponMetaInput!) { attachShopItemWeaponMeta(input: \$i) { __typename ... on ShopItemWeaponMeta { id version weapon damage } ... on ValidationFailed { violations { path code } } } }"
 
     // ---- schema
 
@@ -49,7 +49,7 @@ class ShopMetaTest : ApiTest() {
         assertThat(types.map { (it as Map<*, *>)["name"] }).contains("weaponMeta", "expireMeta", "metas")
         val union = graphql.execute("{ __type(name: \"ShopItemMeta\") { possibleTypes { name } } }").get("__type.possibleTypes") as List<*>
         assertThat(union.map { (it as Map<*, *>)["name"] }).containsExactlyInAnyOrder("ShopItemWeaponMeta", "ShopItemExpireMeta")
-        assertThat(java.io.File("schema.graphqls").readText()).contains("type ShopItem implements Entity @meta(types : [\"ShopItemExpireMeta\", \"ShopItemWeaponMeta\"])")
+        assertThat(javaClass.getResource("/META-INF/sp-core/schema.graphqls")!!.readText()).contains("type ShopItem implements Entity @meta(types : [\"ShopItemExpireMeta\", \"ShopItemWeaponMeta\"])")
     }
 
     @Test
@@ -66,7 +66,7 @@ class ShopMetaTest : ApiTest() {
     @Test
     fun `attach creates the meta with version 0 and leaves the version of the holder`() {
         val item = item()
-        val result = graphql.execute(attach, mapOf("id" to item.id.toString(), "i" to mapOf("weapon" to "axe", "damage" to 7)))
+        val result = graphql.execute(attach, mapOf("i" to mapOf("shopItemId" to item.id.toString(), "weapon" to "axe", "damage" to 7)))
         assertThat(result.expectMember("ShopItemWeaponMeta", "attachShopItemWeaponMeta")).containsEntry("version", 0).containsEntry("damage", 7)
         val row = graphql.execute("{ shopItem(id: \"${item.id}\") { version weaponMeta { weapon } expireMeta { days } metas { __typename } } }")
         assertThat(row.get("shopItem.version")).isEqualTo(0)
@@ -79,7 +79,7 @@ class ShopMetaTest : ApiTest() {
     fun `a second attach is ValidationFailed META_ALREADY_ATTACHED and changes nothing`() {
         val item = item()
         weapon(item, 5)
-        val result = graphql.execute(attach, mapOf("id" to item.id.toString(), "i" to mapOf("weapon" to "axe", "damage" to 99)))
+        val result = graphql.execute(attach, mapOf("i" to mapOf("shopItemId" to item.id.toString(), "weapon" to "axe", "damage" to 99)))
         val failed = result.expectMember("ValidationFailed", "attachShopItemWeaponMeta")
         assertThat((failed["violations"] as List<*>).single()).isEqualTo(mapOf("path" to listOf("shopItemId"), "code" to "META_ALREADY_ATTACHED"))
         assertThat(count("select damage from shop_item_weapon_meta")).isEqualTo(5)
@@ -87,7 +87,7 @@ class ShopMetaTest : ApiTest() {
 
     @Test
     fun `attach to a missing holder is NotFound`() {
-        val result = graphql.execute(attach, mapOf("id" to UUID.randomUUID().toString(), "i" to mapOf("weapon" to "axe")))
+        val result = graphql.execute(attach, mapOf("i" to mapOf("shopItemId" to UUID.randomUUID().toString(), "weapon" to "axe")))
         result.expectMember("NotFound", "attachShopItemWeaponMeta")
     }
 
@@ -99,7 +99,7 @@ class ShopMetaTest : ApiTest() {
         assertThat(graphql.execute(update).expectMember("ShopItemWeaponMeta", "updateShopItemWeaponMeta")).containsEntry("version", 1).containsEntry("damage", 50)
         assertThat(graphql.execute(update).expectMember("VersionConflict", "updateShopItemWeaponMeta")).containsEntry("currentVersion", 1)
         assertThat(graphql.execute("{ shopItem(id: \"${item.id}\") { version } }").get("shopItem.version")).describedAs("the holder is untouched").isEqualTo(0)
-        val detach = "mutation { detachShopItemWeaponMeta(shopItemId: \"${item.id}\", expectedVersion: 1) { __typename ... on ShopItem { id weaponMeta { id } } } }"
+        val detach = "mutation { detachShopItemWeaponMeta(input: { shopItemId: \"${item.id}\", expectedVersion: 1 }) { __typename ... on ShopItem { id weaponMeta { id } } } }"
         assertThat(graphql.execute(detach).expectMember("ShopItem", "detachShopItemWeaponMeta")["weaponMeta"]).isNull()
         assertThat(count("select count(*) from shop_item_weapon_meta where id = '${meta.id}'")).isZero()
     }
@@ -107,7 +107,7 @@ class ShopMetaTest : ApiTest() {
     @Test
     fun `detach of a missing meta is NotFound of the meta type`() {
         val item = item()
-        val result = graphql.execute("mutation { detachShopItemWeaponMeta(shopItemId: \"${item.id}\", expectedVersion: 0) { __typename ... on NotFound { type } } }")
+        val result = graphql.execute("mutation { detachShopItemWeaponMeta(input: { shopItemId: \"${item.id}\", expectedVersion: 0 }) { __typename ... on NotFound { type } } }")
         assertThat(result.expectMember("NotFound", "detachShopItemWeaponMeta")).containsEntry("type", "ShopItemWeaponMeta")
     }
 
@@ -117,7 +117,7 @@ class ShopMetaTest : ApiTest() {
     fun `without the right to update the holder the meta mutations are refused and nothing is created`() {
         val item = item()
         val (_, user) = account("customer")
-        val denied = user.execute(attach, mapOf("id" to item.id.toString(), "i" to mapOf("weapon" to "axe")))
+        val denied = user.execute(attach, mapOf("i" to mapOf("shopItemId" to item.id.toString(), "weapon" to "axe")))
         assertThat(denied.classification).isEqualTo("FORBIDDEN")
         assertThat(denied.extension("permission")).isEqualTo("ShopItem.update")
         assertThat(count("select count(*) from shop_item_weapon_meta")).isZero()
@@ -196,7 +196,7 @@ class ShopMetaTest : ApiTest() {
         weapon(item)
         seed { ShopItemExpireMeta().also { it.holder = em.find(ShopItem::class.java, item.id); em.persist(it) } }
         val before = count("select coalesce(max(rev), 0) from history.revinfo")
-        val result = graphql.execute("mutation { deleteShopItem(id: \"${item.id}\", expectedVersion: 0) { __typename } }")
+        val result = graphql.execute("mutation { deleteShopItem(input: { id: \"${item.id}\", expectedVersion: 0 }) { __typename } }")
         assertThat(result.get("deleteShopItem.__typename")).describedAs(result.toString()).isEqualTo("Deleted")
         assertThat(count("select count(*) from shop_item_weapon_meta")).isZero()
         assertThat(count("select count(*) from shop_item_expire_meta")).isZero()
@@ -211,16 +211,16 @@ class ShopMetaTest : ApiTest() {
     fun `attach, update and detach publish MetaAttached, MetaUpdated and MetaDetached in the transaction`() {
         val item = item()
         events.clear()
-        graphql.execute(attach, mapOf("id" to item.id.toString(), "i" to mapOf("weapon" to "axe")))
+        graphql.execute(attach, mapOf("i" to mapOf("shopItemId" to item.id.toString(), "weapon" to "axe")))
         graphql.execute("mutation { updateShopItemWeaponMeta(shopItemId: \"${item.id}\", expectedVersion: 0, input: { damage: 3 }) { __typename } }")
-        graphql.execute("mutation { detachShopItemWeaponMeta(shopItemId: \"${item.id}\", expectedVersion: 1) { __typename } }")
+        graphql.execute("mutation { detachShopItemWeaponMeta(input: { shopItemId: \"${item.id}\", expectedVersion: 1 }) { __typename } }")
         assertThat(events.events.map { it.javaClass.simpleName }).containsExactly("MetaAttached", "MetaUpdated", "MetaDetached")
     }
 
     @Test
     fun `the history of an audited meta has the revision with the author and the change group of the operation`() {
         val item = item()
-        graphql.execute(attach, mapOf("id" to item.id.toString(), "i" to mapOf("weapon" to "axe", "damage" to 7)))
+        graphql.execute(attach, mapOf("i" to mapOf("shopItemId" to item.id.toString(), "weapon" to "axe", "damage" to 7)))
         val history = graphql.execute("{ shopItem(id: \"${item.id}\") { weaponMeta { history { kind revision } } } }")
         assertThat(history.errors).describedAs(history.toString()).isEmpty()
         assertThat(history.get("shopItem.weaponMeta.history.0.kind")).isEqualTo("CREATED")

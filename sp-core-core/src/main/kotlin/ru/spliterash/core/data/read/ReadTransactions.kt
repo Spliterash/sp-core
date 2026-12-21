@@ -4,22 +4,6 @@ import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.support.TransactionTemplate
 
-/** Marks the current thread as "read from the primary": the routing data source consults it before the sticky policy. */
-object PrimaryHint {
-    private val depth = ThreadLocal.withInitial { 0 }
-
-    val active: Boolean get() = depth.get() > 0
-
-    fun <T> force(block: () -> T): T {
-        depth.set(depth.get() + 1)
-        try {
-            return block()
-        } finally {
-            depth.set(depth.get() - 1)
-        }
-    }
-}
-
 /**
  * Short read-only transactions. A read case or a DataLoader batch calls [readOnly] (or is annotated
  * `@Transactional(readOnly = true)`); the connection is taken from the replica when one is configured.

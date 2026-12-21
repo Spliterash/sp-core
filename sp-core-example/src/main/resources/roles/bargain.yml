@@ -1,0 +1,10 @@
+role: bargain
+grants:
+  Parcel:
+    list: true
+    read: "domestic and warehouse.open"
+  Product:
+    update: "affordable and category.nonFrozen"
+  ProductCategory:
+    read: true
+    update: true

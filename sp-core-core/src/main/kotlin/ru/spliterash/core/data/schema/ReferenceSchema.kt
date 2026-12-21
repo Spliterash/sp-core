@@ -48,6 +48,7 @@ object ReferenceSchema {
             .applySetting("hibernate.connection.password", password)
             .applySetting("hibernate.dialect", SpCoreHibernateSettings.DIALECT)
             .applySetting("hibernate.physical_naming_strategy", SpCoreHibernateSettings.NAMING)
+            .applySetting("hibernate.implicit_naming_strategy", SpCoreHibernateSettings.IMPLICIT_NAMING)
             .applySetting("hibernate.hbm2ddl.auto", "create")
             // Listeners are Spring-created in the application; here a bare context with the clock is enough, none of them runs.
             .applySetting("hibernate.resource.beans.container", SpringBeanContainer(beans.beanFactory))
@@ -80,15 +81,5 @@ object ReferenceSchema {
         DriverManager.getConnection(url, user, password).use { connection ->
             scripts.forEach { script -> connection.createStatement().use { it.execute(script.inputStream.readBytes().decodeToString()) } }
         }
-    }
-}
-
-/** `java ... ReferenceSchemaMain --url U --user X --password Y --packages a.b,c.d`: how the Gradle migration tasks run [ReferenceSchema]. */
-object ReferenceSchemaMain {
-    @JvmStatic
-    fun main(args: Array<String>) {
-        val options = args.toList().chunked(2).associate { (key, value) -> key.removePrefix("--") to value }
-        fun option(name: String) = options[name] ?: error("missing --$name")
-        ReferenceSchema.build(option("url"), option("user"), option("password"), option("packages").split(',').filter { it.isNotBlank() })
     }
 }

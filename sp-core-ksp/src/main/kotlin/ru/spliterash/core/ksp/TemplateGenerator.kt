@@ -99,7 +99,7 @@ class ${s}BulkRevertMutations(private val templated: $RT.TemplatedService) : ru.
     fun bulkRevert(args: Map<String, Any?>): Any = templated.bulkRevert(${e.fqn}::class.java, "${e.name}", args)
 
     override val operations: List<ru.spliterash.core.graphql.api.ActionOperation> = listOf(
-        object : ru.spliterash.core.graphql.api.ActionOperation("bulkRevert${e.name}ToTemplate", "${e.name}") {
+        object : ru.spliterash.core.graphql.api.ActionOperation("bulkRevert${e.name}ToTemplate", null, true, ru.spliterash.core.graphql.api.ActionInputMode.WRAPPED) {
             override fun invoke(id: java.util.UUID?, expectedVersion: Int?, args: Map<String, Any?>): Any = bulkRevert(args)
         },
     )

@@ -4,11 +4,6 @@ import ru.spliterash.core.graphql.InvalidCursorException
 import java.security.MessageDigest
 import java.util.Base64
 
-/** One sort key: a property path (through to-one references) and the direction. */
-internal class OrderKey(val chain: List<String>, val descending: Boolean) {
-    val label get() = chain.joinToString(".") + if (descending) ":D" else ":A"
-}
-
 /**
  * A cursor holds the values of the sort keys of one row and a hash of the sorting it was made for, so a cursor of another
  * sorting is refused instead of silently misplacing the page. Format: base64url of hash;value;value…, values escaped.
@@ -39,5 +34,8 @@ internal object Cursors {
 
     private fun escape(s: String) = s.replace("\\", "\\\\").replace(";", "\\s")
 
-    private fun unescape(s: String) = s.replace("\\s", ";").replace("\\\\", "\\")
+    // In one pass: in `\\s` the backslash is escaped, not the separator.
+    private fun unescape(s: String) = ESCAPED.replace(s) { if (it.value == "\\s") ";" else "\\" }
+
+    private val ESCAPED = Regex("""\\[\\s]""")
 }

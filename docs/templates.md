@@ -18,7 +18,7 @@ The pieces:
 ## Declaring
 
 ```kotlin
-// include: sp-core-example/src/main/kotlin/ru/spliterash/core/example/shop/ShopTemplates.kt#shop-tier
+// include: sp-core-example/src/main/kotlin/ru/spliterash/core/example/shop/ShopTier.kt#shop-tier
 /** A level of a shop: what the templates `ShopTierRepeat` and `ShopTierExpire` generate. */
 @Entity
 @Audited
@@ -28,8 +28,7 @@ class ShopTier : BaseEntity() {
     @Input
     @Audited(targetAuditMode = RelationTargetAuditMode.NOT_AUDITED)
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(foreignKey = ForeignKey(name = "fk_shop_tier_shop"))
-    lateinit var shop: Shop
+        lateinit var shop: Shop
 
     @Input
     var level: Int = 0
@@ -43,12 +42,18 @@ class ShopTier : BaseEntity() {
     @Embedded
     var templateLink = TemplateLink()
 }
+```
 
+```kotlin
+// include: sp-core-example/src/main/kotlin/ru/spliterash/core/example/shop/ShopTierRules.kt#shop-tier-rules
 @Component
 class ShopTierRules : ru.spliterash.core.validation.Rules<ShopTier>({
-    text(ShopTier_.content) { it.notBlank() }
+    text(ShopTierPaths.content) { it.notBlank() }
 })
+```
 
+```kotlin
+// include: sp-core-example/src/main/kotlin/ru/spliterash/core/example/shop/TierRepeatParams.kt#tier-repeat-params
 data class TierRepeatParams(
     @EntityReference(target = Shop::class) val shopId: UUID,
     val startLevel: Int,
@@ -56,9 +61,15 @@ data class TierRepeatParams(
     val endLevel: Int,
     val content: String,
 )
+```
 
+```kotlin
+// include: sp-core-example/src/main/kotlin/ru/spliterash/core/example/shop/TierRepeatSettings.kt#tier-repeat-settings
 data class TierRepeatSettings(val condition: String = "none")
+```
 
+```kotlin
+// include: sp-core-example/src/main/kotlin/ru/spliterash/core/example/shop/TierRepeatTemplate.kt#tier-repeat-template
 /** A level every `period` levels; `content` is the parameter of the instance, `condition` the setting of the template. */
 @Component
 @Template(name = "ShopTierRepeat", revision = 1, generates = [ShopTier::class])
@@ -78,11 +89,20 @@ class TierRepeatTemplate : TemplateDefinition<TierRepeatParams, TierRepeatSettin
     override fun violations(params: TierRepeatParams) =
         if (params.period <= 0) listOf(Violation(listOf("period"), "positive", "the period must be positive")) else emptyList()
 }
+```
 
+```kotlin
+// include: sp-core-example/src/main/kotlin/ru/spliterash/core/example/shop/TierExpireParams.kt#tier-expire-params
 data class TierExpireParams(@EntityReference(target = Shop::class) val shopId: UUID, val levels: List<Int>, val content: String)
+```
 
+```kotlin
+// include: sp-core-example/src/main/kotlin/ru/spliterash/core/example/shop/TierExpireSettings.kt#tier-expire-settings
 data class TierExpireSettings(val condition: String = "expire")
+```
 
+```kotlin
+// include: sp-core-example/src/main/kotlin/ru/spliterash/core/example/shop/TierExpireTemplate.kt#tier-expire-template
 /** The listed levels with one content; it competes with `ShopTierRepeat` for the same places. */
 @Component
 @Template(name = "ShopTierExpire", revision = 1, generates = [ShopTier::class])
@@ -99,11 +119,20 @@ class TierExpireTemplate : TemplateDefinition<TierExpireParams, TierExpireSettin
         }
     }
 }
+```
 
+```kotlin
+// include: sp-core-example/src/main/kotlin/ru/spliterash/core/example/shop/ItemKitParams.kt#item-kit-params
 data class ItemKitParams(val prefix: String, val count: Int)
+```
 
+```kotlin
+// include: sp-core-example/src/main/kotlin/ru/spliterash/core/example/shop/ItemKitSettings.kt#item-kit-settings
 data class ItemKitSettings(val weapon: String = "sword", val damage: Int = 10)
+```
 
+```kotlin
+// include: sp-core-example/src/main/kotlin/ru/spliterash/core/example/shop/ItemKitTemplate.kt#item-kit-template
 /** Items with a weapon meta; the weapon and its damage are settings of the template. */
 @Component
 @Template(name = "ShopItemKit", revision = 1, generates = [ShopItem::class])
@@ -147,7 +176,7 @@ instance of the template `STALE` in the change group of the change itself.
 
 ## Instances
 
-`create|update<Name>TemplateInstance` and `delete<Name>TemplateInstance(id, expectedVersion, mode)`; the rules of the template run when it is saved
+`create|update<Name>TemplateInstance` and `delete<Name>TemplateInstance(input: { id, expectedVersion, mode })`; the rules of the template run when it is saved
 and a violation has the path `["params", …]`. Changing the parameters of an applied instance makes it `STALE`; a hand edit of a generated
 entity does not. `delete` with `UNLINK` keeps the entities without the template, with `DELETE_GENERATED` removes them and their metas, and answers
 `TemplateConflict` with the keys when one of them has overrides.
@@ -163,11 +192,11 @@ the field can be pushed back.
 
 | Action | Does |
 | --- | --- |
-| `revert<Type>ToTemplate(id, expectedVersion, fields)` | puts the fields (all overridden ones without `fields`) back to the value of the template |
-| `bulkRevert<Type>ToTemplate(items, fields)` | the same for many entities, all or none, one change group |
+| `revert<Type>ToTemplate(input: { id, expectedVersion, fields })` | puts the fields (all overridden ones without `fields`) back to the value of the template |
+| `bulkRevert<Type>ToTemplate(input: { items, fields })` | the same for many entities, all or none, one change group |
 | `unlink<Type>FromTemplate` | the entity keeps its values and leaves the template; its key is *excluded* and the plan will not make it again |
-| `push<Type>OverrideToTemplate(id, expectedVersion, field)` | writes the override into the parameter or the setting the field is `bind`-ed to and makes the instances `STALE`; a field the template computes is `TEMPLATE_FIELD_NOT_REVERSIBLE` |
-| `restoreTemplateKeys(instanceId, expectedVersion, keys)` | the excluded keys come back into the plan |
+| `push<Type>OverrideToTemplate(input: { id, expectedVersion, field })` | writes the override into the parameter or the setting the field is `bind`-ed to and makes the instances `STALE`; a field the template computes is `TEMPLATE_FIELD_NOT_REVERSIBLE` |
+| `restoreTemplateKeys(input: { instanceId, expectedVersion, keys })` | the excluded keys come back into the plan |
 
 Deleting a generated entity excludes its key too. The overrides are tracked by the generated CRUD, so a change that bypasses it (SQL, an own case that
 writes the entity directly) is not an override.
@@ -180,7 +209,7 @@ changes `field: from → to`, an overridden field flagged), `DELETE`, `SKIP` (th
 `SLOT_FOREIGN` (the place belongs to another instance), `REFERENCE_MISSING`. The `fingerprint` covers the instance, the settings, the revision, the generated entities,
 their metas and the lookups.
 
-`applyTemplate(instanceId, fingerprint, items)` computes the plan again in a locked transaction; another fingerprint is `VersionConflict` and nothing is written. Without
+`applyTemplate(input: { instanceId, fingerprint, items })` computes the plan again in a locked transaction; another fingerprint is `VersionConflict` and nothing is written. Without
 `items` the `CREATE`, `UPDATE` (but not the overridden fields) and `DELETE` run and the conflicts are skipped and listed in `skipped`. A choice per key:
 
 | Choice | For | Does |
@@ -192,7 +221,7 @@ their metas and the lookups.
 
 A choice that does not fit the item is `ValidationFailed` with the path `["items", index, field]`. The writes go through the generated CRUD (rules, hooks, events and audit
 run); a violation of one item is `ValidationFailed` with the path `["items", key, field]` and nothing is created. One apply is one transaction, so one change group.
-`bulkApplyTemplates(items)` applies many instances, all or none (`BulkFailed`).
+`bulkApplyTemplates(input: { items })` applies many instances, all or none (`BulkFailed`).
 
 `applyTemplate` and `bulkApplyTemplates` can be scheduled with `scheduleOperation`: the fingerprint is the guard, so an apply planned for 03:00 fails with
 `VERSION_CONFLICT` when the data changed in between, and runs as its author otherwise.

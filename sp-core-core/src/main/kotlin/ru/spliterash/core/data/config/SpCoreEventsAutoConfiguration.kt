@@ -21,6 +21,7 @@ import org.springframework.data.redis.listener.ChannelTopic
 import org.springframework.data.redis.listener.RedisMessageListenerContainer
 import ru.spliterash.core.data.events.ChangeNotifier
 import ru.spliterash.core.data.events.EntityEvents
+import ru.spliterash.core.data.events.EntitySnapshots
 import ru.spliterash.core.data.events.EventTransport
 import ru.spliterash.core.data.events.HibernateChangeListener
 import ru.spliterash.core.data.events.LocalEventBus
@@ -47,7 +48,12 @@ class SpCoreEventsAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    fun spCoreLocalEventBus(properties: SpCoreProperties) = LocalEventBus(properties.events.subscriberBuffer)
+    fun spCoreLocalEventBus() = LocalEventBus()
+
+    @Bean
+    @ConditionalOnMissingBean
+    fun spCoreEntitySnapshots(entityManager: EntityManager, mapper: ObjectProvider<JsonMapper>) =
+        EntitySnapshots(entityManager, mapper.getIfAvailable { JsonMapper() })
 
     @Bean
     @ConditionalOnMissingBean(EventTransport::class)
@@ -68,8 +74,8 @@ class SpCoreEventsAutoConfiguration {
     fun spCorePostCommit(notifier: ChangeNotifier) = PostCommit(notifier)
 
     @Bean
-    fun spCoreHibernateChangeListener(notifier: ChangeNotifier, entityManagerFactory: EntityManagerFactory) =
-        HibernateChangeListener(notifier, entityManagerFactory)
+    fun spCoreHibernateChangeListener(notifier: ChangeNotifier, snapshots: EntitySnapshots, entityManagerFactory: EntityManagerFactory) =
+        HibernateChangeListener(notifier, snapshots, entityManagerFactory)
 
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnClass(RedisConnectionFactory::class)

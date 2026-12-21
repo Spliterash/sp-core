@@ -2,9 +2,6 @@ package ru.spliterash.core.gradle.migration
 
 import org.gradle.api.GradleException
 
-/** An `EXCLUDE` constraint: [table] is `schema.table`, [definition] comes from `pg_get_constraintdef`. */
-internal data class ExclusionConstraint(val table: String, val name: String, val definition: String)
-
 /**
  * pg-schema-diff has no model for exclusion constraints: it sees only their backing gist index, so a missing constraint
  * becomes a plain `CREATE INDEX` (which is not an exclusion) and a removed one a `DROP INDEX` PostgreSQL refuses.

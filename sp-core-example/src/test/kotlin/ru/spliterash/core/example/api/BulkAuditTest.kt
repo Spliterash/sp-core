@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Test
 
 /** A bulk update is one transaction: one Envers revision (one change group) for every record, or nothing at all. */
 class BulkAuditTest : ApiTest() {
-    private val bulk = "mutation(\$items: [BulkItemInput!]!) { bulkUpdateProductCategory(input: { position: 7 }, items: \$items) { __typename ... on BulkFailed { items { id error { __typename } } } } }"
+    private val bulk = "mutation(\$items: [BulkItemInput!]!) { bulkUpdateProductCategory(input: { items: \$items, patch: { position: 7 } }) { __typename ... on BulkFailed { items { id error { __typename } } } } }"
 
     private fun scalar(sql: String) = seed { (em.createNativeQuery(sql).singleResult as Number).toLong() }
 

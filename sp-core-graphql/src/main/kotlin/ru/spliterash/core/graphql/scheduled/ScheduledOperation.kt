@@ -3,16 +3,12 @@ package ru.spliterash.core.graphql.scheduled
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
-import jakarta.persistence.Table
 import ru.spliterash.core.data.entity.BaseEntity
 import java.time.Instant
 import java.util.UUID
 
-enum class ScheduledOperationStatus { PENDING, SUCCEEDED, FAILED, CANCELLED }
-
 /** A mutation saved to run at [runAt] on behalf of its author; the table is in the static schema of sp-core. */
 @Entity
-@Table(name = "scheduled_operation")
 class ScheduledOperation : BaseEntity() {
     lateinit var runAt: Instant
     lateinit var document: String

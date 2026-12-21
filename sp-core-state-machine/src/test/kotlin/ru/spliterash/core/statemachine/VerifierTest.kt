@@ -79,6 +79,18 @@ class VerifierTest {
     }
 
     @Test
+    fun `ignoring the timeout of a state is an error`() {
+        val p = problems {
+            initial(WAIT_PAY)
+            terminal(DELIVERED)
+            on<Pay> { from(WAIT_PAY).goto(DELIVERED) }
+            on<StateTimeout> { from(WAIT_PAY).ignore() }
+            timeout(WAIT_PAY, after = 1.minutes)
+        }
+        assertThat(p).anyMatch { "WAIT_PAY" in it && "ignore" in it.lowercase() }
+    }
+
+    @Test
     fun `two machines with one initial state call are rejected at definition`() {
         assertThatThrownBy {
             object : StateMachine<Order, OrderState, OrderEvent>() {

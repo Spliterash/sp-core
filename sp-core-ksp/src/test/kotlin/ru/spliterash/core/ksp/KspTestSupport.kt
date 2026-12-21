@@ -25,9 +25,10 @@ fun runKsp(
     source: String,
     options: Map<String, String> = mapOf("spcore.module" to ":test", "spcore.version" to "0.1.0"),
     contributors: List<SchemaDirectiveContributor>? = null,
+    moreSources: List<String> = emptyList(),
 ): KspRun {
     val compilation = KotlinCompilation().apply {
-        sources = listOf(SourceFile.kotlin("Source.kt", source))
+        sources = listOf(SourceFile.kotlin("Source.kt", source)) + moreSources.mapIndexed { i, text -> SourceFile.kotlin("More$i.kt", text) }
         inheritClassPath = true
         // Fixtures may inline functions of sp-core modules, which are compiled for Java 21.
         jvmTarget = "21"
@@ -53,9 +54,9 @@ import ru.spliterash.core.data.entity.BaseEntity
 
 @Entity
 @Api(mutations = [ApiMutation.CREATE, ApiMutation.UPDATE, ApiMutation.DELETE])
-@Searchable(fields = ["mail"])
 class Account : BaseEntity() {
     @Input
+    @Searchable
     lateinit var mail: String
 
     @Input

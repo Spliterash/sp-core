@@ -30,20 +30,41 @@ the state before running the change and publishes it as `before`. The events are
 ## Notifications after the commit
 
 A notification is a reference (`ChangeNotification`: topic, kind `CREATED|UPDATED|DELETED|DOMAIN`, entity type, id,
-version, time), never the entity: a subscriber reloads it with its own rights, so rights and lazy associations do not leak.
+version, time), never the entity: it is loaded again on every instance, so rights and lazy associations do not leak. Only a
+deletion carries the last state, there is nothing left to load.
 
 * **Entity changes** come from Hibernate's post-commit listeners, so every committed change is seen, not only those of CRUD
-  cases, and a rollback publishes nothing. Only the types registered in `SubscriptionSources` (filled from the GraphQL
-  schema) are published; the rest cause no traffic.
+  cases, and a rollback publishes nothing. Only the entities marked `@Api(subscribe = true)` are published; the rest cause
+  no traffic.
 * **Domain events**: `postCommit.publish("match.finished", data)` buffers the event until the commit. Outside a transaction
   it is an error.
 * **Counters and upserts** bypass Hibernate, so `Counters` and `Upserts` tell the subscribers themselves (the upsert reads
   the id and version of the winning row, and only when somebody subscribes).
 
-Delivery to the subscribers of the same instance is `LocalEventBus`: one multicast sink per topic and a buffer of
-`sp-core.events.subscriber-buffer` (1024) events per subscriber. A subscriber that falls behind loses its **oldest**
-events (logged); it never blocks the publisher or the other subscribers. Subscribers recover a gap by asking for the
-changes since the last event they saw (`updatedAfter`).
+Delivery to the subscribers of the same instance is `LocalEventBus`, on a thread of its own: neither the mutation nor another
+subscriber waits for a slow one. A subscriber that is `sp-core.events.subscriber-buffer` (1024) events behind is not fed with
+gaps: its subscription **ends** with the error `SUBSCRIPTION_LAGGED`, and the client subscribes again and reads the current state.
+
+## Subscriptions to entities
+
+```kotlin
+@Entity
+@Api(subscribe = true)
+class AccountSetting : BaseEntity() { /* ... */ }
+```
+
+generates `onAccountSetting(filter: AccountSettingFilter, kinds: [ChangeKind!])` and the permission `AccountSetting.subscribe`.
+
+* **The filter is the one of the list query**, with the same meaning, evaluated in memory. What only the database can answer
+  (`search`, the order of strings, `has<Meta>`) is `BAD_REQUEST` when the subscription is opened.
+* **Rights select the changes.** The caller needs `subscribe` and `read`; with `read: account.id == $currentAccountId` a player who
+  opens `onAccountSetting` without a filter gets the changes of their own settings and nothing else.
+* **A change is loaded once per instance**, not once per subscriber. An id that the filter or the role fixes (`account.id`, `id`)
+  is an index: the change goes only to the subscribers of that id, the others are not even evaluated.
+* A deletion is judged by the last state, so it reaches those who could see the entity.
+* A change that takes an entity *out of* the filter is not reported: the subscriber sees the entities that match.
+
+A handwritten subscription (`@ApiSubscription`) uses the same machine: `EntitySubscriptionEngine.changes(permission, type, filter)`.
 
 ## Several instances: Redis
 

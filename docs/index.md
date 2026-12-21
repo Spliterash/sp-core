@@ -13,6 +13,10 @@
 | [API: querying](api/querying.md) | filters, order, keyset and offset pages | ready |
 | [API: loading plan](api/loading.md) | statement counts, limits, introspection | ready |
 | [API: admin operations](api/admin-operations.md) | global search, bulk update, scheduled operations | ready |
+| [Data: entities](data/entities.md), [queries](data/queries.md), [concurrency](data/concurrency.md) | base class, Criteria helpers, locks, counters, upserts, retries | ready |
+| [Data: events](data/events.md) | synchronous events, subscriptions, Redis between instances | ready |
+| [Data: outbox](data/outbox.md), [audit](data/audit.md) | tasks after the commit, history and restoring | ready |
+| [Data: migrations](data/migrations.md), [read replica](data/read-replica.md) | generated Flyway migrations, routing of reads | ready |
 | [Permissions](security/permissions.md) | catalog, roles, conditions, closed fields, Keycloak, `app.insecure` | ready |
 | [Testing](testing.md) | `@SpCoreTest`, clock, scheduled tasks, GraphQL client, SQL counter | ready |
 | [Persisted queries](persisted-queries.md) | hash instead of text, strict mode, folder and database stores | ready |
@@ -21,12 +25,3 @@
 | [Templates](templates.md) | entities made from parameters: instances, settings, overrides, plan and apply | ready |
 | [Observability](observability.md) | service port, metrics, traces, ECS logs and their defaults | ready |
 | [Publishing](publishing.md) | Maven Central, Plugin Portal, secrets check | ready |
-
-## Planned sections
-
-| Section | Implemented by |
-| --- | --- |
-| Entities and base classes | *planned*, change `sp-core-data` |
-| CRUD and input mapping | *planned*, change `sp-core-data` |
-| State machines | *planned*, change `sp-core-state-machine` |
-| Database migrations | *planned*, change `sp-core-migrations` |

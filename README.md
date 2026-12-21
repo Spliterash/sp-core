@@ -13,11 +13,11 @@ Kotlin/Spring Boot framework core. Version 2 is a rewrite on Spring Boot 4, Hibe
 | Module | State |
 | --- | --- |
 | `sp-core-annotations` | ready: API annotations, `ApiException` hierarchy, error naming |
-| `sp-core-core` | ready: Jackson 3 as Hibernate JSON mapper |
+| `sp-core-core` | ready: entities, events and subscriptions transport, outbox, audit, locks, Jackson 3 as Hibernate JSON mapper |
 | `sp-core-ksp` | ready: KSP2 processor, step 1 of the pipeline |
 | `sp-core-gradle-plugin` | ready: `io.github.spliterash.spcore` and `io.github.spliterash.spcore.application` |
 | `sp-core-example` | ready: end-to-end example, not published |
-| validation, security, graphql, state-machine, meta, templates, keycloak, persisted-queries, observability, test | skeletons, see [project layout](docs/project-layout.md) |
+| validation, security, graphql, state-machine, meta, templates, keycloak, persisted-queries, observability, test | ready, see [project layout](docs/project-layout.md) |
 
 ## Quick start
 

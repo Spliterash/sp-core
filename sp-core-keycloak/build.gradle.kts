@@ -7,8 +7,9 @@ description = "Keycloak integration for sp-core: JWT resource server, WebSocket 
 
 dependencies {
     api(project(":sp-core-security"))
-    // The Admin client authenticates with a client-credentials token that Spring Security's OAuth2 client obtains and caches.
-    api(libs.spring.boot.starter.oauth2.client)
+    implementation(libs.retrofit)
+    implementation(libs.spring.boot.starter.jackson)
+    implementation(libs.jackson.module.kotlin)
     compileOnly(libs.spring.boot.starter.webmvc)
     compileOnly(libs.spring.boot.starter.websocket)
     compileOnly(libs.spring.boot.starter.graphql)

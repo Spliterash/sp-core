@@ -6,20 +6,28 @@ internal object ModelJson {
 
     fun field(f: FieldModel): Map<String, Any?> = linkedMapOf(
         "name" to f.name, "type" to type(f.type), "input" to f.input, "required" to f.required,
-        "connection" to f.connection, "refTarget" to f.refTarget, "acyclic" to f.acyclic, "fk" to f.fkName, "restricted" to f.restricted,
+        "connection" to f.connection, "refTarget" to f.refTarget, "acyclic" to f.acyclic, "fk" to f.fkName,
+        "restricted" to f.restrictedRead, "restrictedWrite" to f.restrictedWrite,
+    )
+
+    fun extraField(f: ExtraFieldModel): Map<String, Any?> = linkedMapOf(
+        "name" to f.name, "type" to type(f.type), "required" to f.required,
+        "refTarget" to f.refTarget, "restrictedWrite" to f.restrictedWrite,
     )
 
     fun model(m: ModuleModel, operations: List<Map<String, Any?>>, directives: DirectiveContribution): Map<String, Any?> = linkedMapOf<String, Any?>(
         "entities" to m.entities.map { e ->
-            linkedMapOf(
+            linkedMapOf<String, Any?>(
                 "name" to e.name, "class" to e.fqn, "plural" to e.plural, "table" to e.table,
-                "mutations" to e.mutations, "bulk" to e.bulk, "searchable" to e.searchable, "referenced" to e.referenced, "audited" to e.audited,
+                "mutations" to e.mutations, "bulk" to e.bulk, "searchable" to e.searchable, "referenced" to e.referenced, "audited" to e.audited, "subscribe" to e.subscribe,
                 "template" to e.template?.let { linkedMapOf("kind" to it.kind, "name" to it.name) },
                 "templated" to e.templated?.let { linkedMapOf("link" to it.link, "templates" to it.templates) },
                 "meta" to e.meta?.let { linkedMapOf("holder" to it.holder, "holderClass" to it.holderFqn, "field" to it.field, "mutations" to it.mutations, "restricted" to it.restricted) },
                 "fields" to e.fields.map(::field),
                 "constraints" to e.constraints.map { linkedMapOf("name" to it.name, "kind" to it.kind, "fields" to it.fields) },
-            )
+            ).also { map ->
+                if (e.extras.isNotEmpty()) map["extras"] = e.extras.map { x -> linkedMapOf("mutation" to x.mutation, "class" to x.fqn, "fields" to x.fields.map(::extraField)) }
+            }
         },
         "enums" to m.enums.map { linkedMapOf("name" to it.name, "class" to it.fqn, "values" to it.values) },
         "json" to m.json.map { j ->
@@ -37,7 +45,7 @@ internal object ModelJson {
                 "result" to a.result?.let(::type),
             )
         },
-        "connections" to m.connections.map { linkedMapOf("parent" to it.parent, "name" to it.name, "child" to it.child, "field" to it.field, "function" to it.function, "owner" to it.ownerFqn) },
+        "connections" to m.connections.map { linkedMapOf("parent" to it.parent, "name" to it.name, "child" to it.child, "field" to it.field, "function" to it.function, "owner" to it.ownerFqn, "restricted" to it.restricted) },
         "references" to m.references.map { linkedMapOf("owner" to it.owner, "field" to it.field, "target" to it.target, "kind" to it.kind, "jsonPath" to it.jsonPath, "acyclic" to it.acyclic, "fk" to it.fkName) },
         "dispatchers" to m.dispatchers.map { linkedMapOf("root" to it.root, "handler" to it.handler, "subtypes" to it.subtypes) },
         "filterOperations" to m.filterOperations.map { linkedMapOf("class" to it.fqn, "name" to it.name, "filters" to it.filters, "valueType" to it.valueType) },
@@ -48,6 +56,9 @@ internal object ModelJson {
     ).also {
         if (directives.definitions.isNotEmpty() || directives.applications.isNotEmpty()) {
             it["directives"] = linkedMapOf("definitions" to directives.definitions, "applications" to directives.applications.map { a -> linkedMapOf("target" to a.target, "directive" to a.directive) })
+        }
+        if (m.securityPredicates.isNotEmpty()) {
+            it["securityPredicates"] = m.securityPredicates.map { p -> linkedMapOf("entity" to p.entity, "name" to p.name, "class" to p.fqn) }
         }
     }
 }

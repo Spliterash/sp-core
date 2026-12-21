@@ -24,7 +24,7 @@ sp-core:
 - **`DB`.** Table `persisted_query` (static SQL `META-INF/sp-core/static/after/persisted_query.sql`). A text is read by hash on a miss;
   a hash the database did not know is remembered for `miss-ttl-seconds`, so a text uploaded through another replica is visible at once to
   a replica that never asked, and after the TTL to one that did.
-- **Mutations.** `uploadPersistedQueries(queries: [PersistedQueryInput!]!)` (permission `uploadPersistedQueries`, `DB` only,
+- **Mutations.** `uploadPersistedQueries(input: { queries: [PersistedQueryInput!]! })` (permission `uploadPersistedQueries`, `DB` only,
   idempotent `INSERT … ON CONFLICT DO NOTHING`, `ValidationFailed` with `path: ["queries", "2", "hash"]` before anything is written) and
   `reloadPersistedQueries` (permission `reloadPersistedQueries`, `FOLDER` only). They are declared in the fragment
   `graphql/persisted-queries.graphqls` of the module and served by `RuntimeMutation` beans.

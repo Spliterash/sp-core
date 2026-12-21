@@ -29,16 +29,17 @@ class HistoryRestore(
     private val properties: SpCoreProperties,
 ) {
     /**
-     * Puts the audited fields of the record [id] back to how they were in [revision]. [expectedVersion] is the version the caller saw;
-     * it is required while the record exists and ignored when the record was deleted (it is created again with the same id).
+     * Puts the audited fields of the record [id] back to how they were in [revision]. When [expectedVersion] is supplied and
+     * the record still exists, its version must match; omitting [expectedVersion] skips the check, and when the record was
+     * deleted it is created again with the same id.
      * Throws [VersionConflictException] on a stale version and [ValidationFailedException] when the revision refers to a record that is gone.
      */
-    fun <E : BaseEntity> restoreVersion(type: Class<E>, id: UUID, revision: Long, expectedVersion: Int?): E = mutations.run {
+    fun <E : BaseEntity> restoreVersion(type: Class<E>, id: UUID, revision: Long, expectedVersion: Int? = null): E = mutations.run {
         val snapshot = AuditReaderFactory.get(entityManager).find(type, id, revision)
             ?: throw ValidationFailedException(listOf(Violation("revision", "the record did not exist in revision $revision")))
         val current = entityManager.find(type, id)
-        if (current != null) {
-            current.expectVersion(expectedVersion ?: throw ValidationFailedException(listOf(Violation("expectedVersion", "is required"))))
+        if (current != null && expectedVersion != null) {
+            current.expectVersion(expectedVersion)
         }
         apply(type, id, snapshot, current)
     }
@@ -46,7 +47,8 @@ class HistoryRestore(
     /**
      * Undoes every change of the group [groupId] in one transaction and a new group: changed records go back to their state before
      * the group, created ones are deleted, deleted ones are created again. If any record was changed after the group, the answer is
-     * [VersionConflictException]; if a created record is now referenced, `HasReferencesException`. Nothing is changed then.
+     * [VersionConflictException]; if a created record is now referenced, `HasReferencesException`; if the state before the group was
+     * never recorded (a record older than its history), [ValidationFailedException]. Nothing is changed then.
      */
     fun rollbackGroup(groupId: UUID) = mutations.run {
         val reader = AuditReaderFactory.get(entityManager)
@@ -57,6 +59,9 @@ class HistoryRestore(
         }
         // All checks first: either everything is undone or nothing is touched.
         for (plan in plans) {
+            if (plan.firstKind != RevisionType.ADD && reader.find(plan.type, plan.id, plan.firstRevision - 1) == null) {
+                throw ValidationFailedException(listOf(Violation("groupId", "the state of ${plan.type.simpleName} ${plan.id} before the group is not in its history")))
+            }
             val current = entityManager.find(plan.type, plan.id)
             if (plan.lastKind == RevisionType.DEL) {
                 if (current != null) throw VersionConflictException(plan.type.simpleName, plan.id, current.version)
@@ -84,7 +89,7 @@ class HistoryRestore(
 
     private class Revisions(val numbers: List<Long>, val entityTypes: Set<String>)
 
-    private class Plan(val type: Class<BaseEntity>, val id: UUID, val firstRevision: Long, val lastKind: RevisionType, val lastVersion: Int)
+    private class Plan(val type: Class<BaseEntity>, val id: UUID, val firstRevision: Long, val firstKind: RevisionType, val lastKind: RevisionType, val lastVersion: Int)
 
     private fun revisionsOf(groupId: UUID): Revisions {
         val builder = entityManager.criteriaBuilder
@@ -105,7 +110,7 @@ class HistoryRestore(
             .resultList.map { it as Array<*> }
         return rows.groupBy { (it[0] as BaseEntity).id }.map { (id, steps) ->
             val last = steps.last()
-            Plan(type, id, (steps.first()[1] as SpCoreRevision).rev, last[2] as RevisionType, (last[0] as BaseEntity).version)
+            Plan(type, id, (steps.first()[1] as SpCoreRevision).rev, steps.first()[2] as RevisionType, last[2] as RevisionType, (last[0] as BaseEntity).version)
         }
     }
 

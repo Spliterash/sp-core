@@ -5,18 +5,15 @@ import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
-/** Conversion of a GraphQL argument value to a Kotlin value; reports what is wrong with it into [Violations] and returns null then. */
-typealias Convert<T> = (raw: Any, path: List<String>, v: Violations) -> T?
-
-/** Helpers of the generated input decoders. GraphQL has coerced the scalars already; this only turns them into Kotlin types. */
+/** Helpers of the generated input decoders. GraphQL has coerced the scalars already; this only turns them into Kotlin types. A template passes stored JSON instead, where an id, a moment and a duration are strings. */
 object Decode {
     val string: Convert<String> = { raw, p, v -> if (raw is String) raw else invalid(p, v, "a string") }
     val int: Convert<Int> = { raw, p, v -> if (raw is Number) raw.toInt() else invalid(p, v, "an integer") }
     val long: Convert<Long> = { raw, p, v -> if (raw is Number) raw.toLong() else invalid(p, v, "a long") }
     val double: Convert<Double> = { raw, p, v -> if (raw is Number) raw.toDouble() else invalid(p, v, "a number") }
     val boolean: Convert<Boolean> = { raw, p, v -> if (raw is Boolean) raw else invalid(p, v, "a boolean") }
-    val instant: Convert<Instant> = { raw, p, v -> if (raw is Instant) raw else invalid(p, v, "an instant") }
-    val duration: Convert<Duration> = { raw, p, v -> if (raw is Duration) raw else invalid(p, v, "a duration") }
+    val instant: Convert<Instant> = { raw, p, v -> raw as? Instant ?: (raw as? String)?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: invalid(p, v, "an instant") }
+    val duration: Convert<Duration> = { raw, p, v -> raw as? Duration ?: (raw as? String)?.let { runCatching { Duration.parse(it) }.getOrNull() } ?: invalid(p, v, "a duration") }
     val uuid: Convert<UUID> = { raw, p, v ->
         when (raw) {
             is UUID -> raw

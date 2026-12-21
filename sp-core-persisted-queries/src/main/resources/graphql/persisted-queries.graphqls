@@ -3,6 +3,10 @@ input PersistedQueryInput {
   query: String!
 }
 
+input UploadPersistedQueriesInput {
+  queries: [PersistedQueryInput!]!
+}
+
 type PersistedQueriesUploaded {
   added: Int!
   total: Int!
@@ -17,6 +21,6 @@ union UploadPersistedQueriesResult = PersistedQueriesUploaded | ValidationFailed
 union ReloadPersistedQueriesResult = PersistedQueriesReloaded | ValidationFailed
 
 extend type Mutation {
-  uploadPersistedQueries(queries: [PersistedQueryInput!]!): UploadPersistedQueriesResult!
+  uploadPersistedQueries(input: UploadPersistedQueriesInput!): UploadPersistedQueriesResult!
   reloadPersistedQueries: ReloadPersistedQueriesResult!
 }

@@ -10,25 +10,10 @@ import com.google.devtools.ksp.symbol.ClassKind
 import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSAnnotation
 import com.google.devtools.ksp.symbol.KSClassDeclaration
-import com.google.devtools.ksp.symbol.KSFunctionDeclaration
 import com.google.devtools.ksp.symbol.KSPropertyDeclaration
 import com.google.devtools.ksp.symbol.KSType
-import com.google.devtools.ksp.symbol.KSTypeArgument
 import com.google.devtools.ksp.symbol.Modifier
-
-/** Fails the compilation of the module with a message that names the offending declaration. */
-class ApiModelException(message: String) : RuntimeException(message)
-
-private const val P = "ru.spliterash.core.annotations."
-private const val ENTITY = "jakarta.persistence.Entity"
-private const val BASE_ENTITY = "ru.spliterash.core.data.entity.BaseEntity"
-private const val STATE_HOLDER = "ru.spliterash.core.statemachine.StateHolder"
-private const val STATE_MACHINE = "ru.spliterash.core.statemachine.StateMachine"
-private val STATE_FIELDS = setOf("state", "stateEnteredAt", "stateDeadline")
-private const val TEMPLATE_DEFINITION = "ru.spliterash.core.templates.TemplateDefinition"
-private const val TEMPLATE_LINK = "ru.spliterash.core.templates.TemplateLink"
-private const val TEMPLATE_STATUS = "ru.spliterash.core.templates.TemplateStatus"
-private const val TEMPLATE_DELETE_MODE = "ru.spliterash.core.templates.TemplateDeleteMode"
+import ru.spliterash.core.annotations.ConstraintNames
 
 /** Reads the declarations of a module into a [ModuleModel], checking the rules of the API (design, section 1). */
 class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
@@ -37,7 +22,7 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
     private val entityNames = HashMap<String, String>()
     private val errors = ArrayList<String>()
 
-    private fun fail(where: Any?, message: String): Nothing = throw ApiModelException("$where: $message")
+    private fun fail(where: Any, message: String): Nothing = throw ApiModelException("$where: $message")
 
     fun extract(): ModuleModel {
         val apiClasses = (resolver.getSymbolsWithAnnotation(P + "Api") + resolver.getSymbolsWithAnnotation(P + "Meta")).filterIsInstance<KSClassDeclaration>()
@@ -51,9 +36,12 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
             entityNames[t.settingsEntityFqn] = t.name + "TemplateSettings"
         }
 
-        val entities = apiClasses.map { entity(it) }.map { e -> e.templated?.let { l -> e.copy(templated = l.copy(templates = templates.filter { e.fqn in it.generates }.map { it.name }.sorted())) } ?: e } +
+        val baseEntities = apiClasses.map { entity(it) }.map { e -> e.templated?.let { l -> e.copy(templated = l.copy(templates = templates.filter { e.fqn in it.generates }.map { it.name }.sorted())) } ?: e } +
             templates.flatMap { syntheticEntities(it) }
-        checkMetas(entities)
+        checkMetas(baseEntities)
+        val extrasByEntity = extractExtras(baseEntities)
+        val entities = baseEntities.map { e -> extrasByEntity[e.fqn]?.let { e.copy(extras = it) } ?: e }
+        val securityPredicates = extractSecurityPredicates(entities)
         val actions = actions() + templateActions(templates, entities)
         val connections = connections(apiClasses, entities) + templateConnections(templates, entities)
         val references = references(entities, allEntities)
@@ -71,6 +59,7 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
             queries = namedRoots("ApiQuery"),
             subscriptions = namedRoots("ApiSubscription"),
             templates = templates.map { it.model },
+            securityPredicates = securityPredicates,
         )
     }
 
@@ -139,7 +128,7 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
             fqn = t.settingsEntityFqn, name = t.name + "TemplateSettings", plural = t.name.replaceFirstChar { it.lowercase() } + "TemplateSettingsList",
             table = "template_settings", mutations = listOf("UPDATE"), bulk = false, searchable = emptyList(),
             fields = (common + FieldModel("settings", scalar(Kind.OBJECT, settingsJson.name, settingsJson.fqn), input = true, required = true)).sortedBy { it.name },
-            constraints = listOf(ConstraintModel("template_settings_template_uq", "DB", emptyList())), rules = t.settingsEntityFqn + "Rules", hooks = t.settingsEntityFqn + "Hooks", referenced = false, audited = true,
+            constraints = listOf(ConstraintModel(ConstraintNames.inlineUnique("template_settings", listOf("template")), "DB", emptyList())), rules = t.settingsEntityFqn + "Rules", hooks = t.settingsEntityFqn + "Hooks", referenced = false, audited = true,
             template = TemplateEntityModel("SETTINGS", t.name),
         )
         return listOf(instance, settings)
@@ -174,20 +163,24 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
     /** The `@ApiQuery` / `@ApiSubscription` declarations on classes and functions, also when Kotlin wrapped repeated ones in their container. */
     private fun namedRoots(short: String): List<NamedRootModel> {
         val result = ArrayList<NamedRootModel>()
-        fun read(a: KSAnnotation, where: String) {
+        fun read(a: KSAnnotation, where: String, defaultName: String?) {
             if (a.annotationType.resolve().declaration.qualifiedName?.asString() == P + short) {
                 val entity = a.klass("entity") ?: fail(where, "@$short needs an entity")
                 val name = entityNames[entity] ?: fail(where, "@$short($entity): the class is not an @Api entity")
-                val field = a.string("name").ifEmpty { fail(where, "@$short needs a name") }
+                val field = a.string("name").ifEmpty { defaultName ?: fail(where, "@$short on a class needs a name") }
                 result += NamedRootModel(name, field)
             } else {
                 @Suppress("UNCHECKED_CAST")
-                ((a.arg("value") as? List<KSAnnotation>).orEmpty()).forEach { read(it, where) }
+                ((a.arg("value") as? List<KSAnnotation>).orEmpty()).forEach { read(it, where, defaultName) }
             }
         }
         fun visit(c: KSClassDeclaration) {
-            c.annotations.filter { it.shortName.asString() == short || it.shortName.asString() == "Container" }.forEach { read(it, c.qualifiedName!!.asString()) }
-            c.getDeclaredFunctions().forEach { f -> f.annotations.filter { it.shortName.asString() == short || it.shortName.asString() == "Container" }.forEach { read(it, "${c.qualifiedName!!.asString()}.${f.simpleName.asString()}") } }
+            c.annotations.filter { it.shortName.asString() == short || it.shortName.asString() == "Container" }.forEach { read(it, c.qualifiedName!!.asString(), null) }
+            c.getDeclaredFunctions().forEach { f ->
+                val fnName = f.simpleName.asString()
+                f.annotations.filter { it.shortName.asString() == short || it.shortName.asString() == "Container" }
+                    .forEach { read(it, "${c.qualifiedName!!.asString()}.$fnName", fnName) }
+            }
             c.declarations.filterIsInstance<KSClassDeclaration>().forEach(::visit)
         }
         resolver.getAllFiles().flatMap { it.declarations }.filterIsInstance<KSClassDeclaration>().forEach(::visit)
@@ -221,11 +214,20 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
         val stateHolder = c.getAllSuperTypes().any { it.declaration.qualifiedName?.asString() == STATE_HOLDER }
         // The state, its entry time and its deadline are changed only by the machine, so they are never part of an input.
         // The holder of a meta is the owner of its field, not a field of the meta type.
-        val fields = c.persistentProperties().filter { (metaAnnotation == null || it.simpleName.asString() != "holder") && it != linkProperty }.map { fieldOf(fqn, it) }.map { if (stateHolder && it.name in STATE_FIELDS) it.copy(input = false) else it }
+        val fields = c.persistentProperties().filter { (metaAnnotation == null || it.simpleName.asString() != "holder") && it != linkProperty }.map { fieldOf(fqn, tableName(c), it) }.map { if (stateHolder && it.name in STATE_FIELDS) it.copy(input = false) else it }
         fields.forEach { f -> if (f.input && f.type.kind == Kind.ENTITY && f.type.list) fail("$fqn.${f.name}", "a list of entities cannot be an @Input") }
         val name = apiName(c)
-        val searchable = c.annotation("Searchable")?.stringList("fields").orEmpty()
-        searchable.forEach { s -> if (fields.none { it.name == s && it.type.kind == Kind.STRING && !it.type.list }) fail(fqn, "@Searchable field '$s' is not a String property of the entity") }
+        val declaredProps = c.getAllSuperTypesDeclarations().flatMap { it.getDeclaredProperties() }.distinctBy { it.simpleName.asString() }.toList()
+        val searchableProps = declaredProps.filter { it.hasAnnotation(P + "Searchable") }
+        val titleProps = searchableProps.filter { it.annotation("Searchable")!!.boolean("title") }
+        if (titleProps.size > 1) fail(fqn, "at most one @Searchable property can have title = true")
+        val searchable = (titleProps + searchableProps.filter { it !in titleProps }).map { p ->
+            val propName = p.simpleName.asString()
+            if (fields.none { it.name == propName && it.type.kind == Kind.STRING && !it.type.list }) {
+                fail("$fqn.$propName", "@Searchable belongs on a non-hidden String property")
+            }
+            propName
+        }
         val meta = metaAnnotation?.let { metaModel(fqn, name, c, it) }
         return EntityModel(
             fqn = fqn, name = name, plural = api?.string("plural").orEmpty().ifEmpty { plural(name) },
@@ -233,10 +235,14 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
             fields = fields, constraints = (constraints(c, fields) + metaConstraints(c, metaAnnotation != null) + linkConstraints(c, linkProperty != null)).sortedBy { it.name },
             rules = implementor("ru.spliterash.core.validation.Rules", fqn)?.qualifiedName?.asString(),
             hooks = implementor(P + "CrudHooks", fqn)?.qualifiedName?.asString(),
+            createHooks = implementor(P + "CreateHooks", fqn)?.qualifiedName?.asString(),
+            updateHooks = implementor(P + "UpdateHooks", fqn)?.qualifiedName?.asString(),
+            deleteHooks = implementor(P + "DeleteHooks", fqn)?.qualifiedName?.asString(),
             referenced = false,
             audited = c.hasAnnotation("org.hibernate.envers.Audited"),
             meta = meta,
             templated = linkProperty?.let { TemplatedModel(it.simpleName.asString(), emptyList()) },
+            subscribe = api?.boolean("subscribe") ?: false,
         )
     }
 
@@ -252,7 +258,7 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
             fail(fqn, "the holder $holder is audited, so its meta must be @Audited: the revision of a meta belongs to the change group of the holder")
         }
         val property = c.getAllSuperTypesDeclarations().flatMap { it.getDeclaredProperties() }.firstOrNull { it.simpleName.asString() == "holder" && it.hasBackingField }
-            ?: fail(fqn, "a meta must declare the holder property: @ManyToOne(fetch = LAZY, optional = false) @JoinColumn(unique = true, foreignKey = …) override lateinit var holder: $holder")
+            ?: fail(fqn, "a meta must declare the holder property: @ManyToOne(fetch = LAZY, optional = false) @JoinColumn(unique = true) override lateinit var holder: $holder")
         if (property.annotation("JoinColumn", "jakarta.persistence.")?.boolean("unique") != true) fail(fqn, "the holder column of a meta must be @JoinColumn(unique = true): the database guarantees one meta of a type per holder")
         val base = if (name.length > holder.length && name.startsWith(holder)) name.removePrefix(holder) else name
         return MetaModel(holder, holderFqn, (if (base.endsWith("Meta")) base else base + "Meta").replaceFirstChar { it.lowercase() }, mutations, annotation.boolean("restricted"))
@@ -275,10 +281,81 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
         }
     }
 
-    private fun implementor(superType: String, entityFqn: String): KSClassDeclaration? =
-        resolver.getAllFiles().flatMap { it.declarations }.filterIsInstance<KSClassDeclaration>().flatMap { flatten(it) }
+    private fun implementor(superType: String, entityFqn: String): KSClassDeclaration? {
+        val found = resolver.getAllFiles().flatMap { it.declarations }.filterIsInstance<KSClassDeclaration>().flatMap { flatten(it) }
             .filter { it.classKind == ClassKind.CLASS && Modifier.ABSTRACT !in it.modifiers }
-            .firstOrNull { c -> c.getAllSuperTypes().any { st -> st.declaration.qualifiedName?.asString() == superType && st.arguments.firstOrNull()?.type?.resolve()?.declaration?.qualifiedName?.asString() == entityFqn } }
+            .filter { c -> c.getAllSuperTypes().any { st -> st.declaration.qualifiedName?.asString() == superType && st.arguments.firstOrNull()?.type?.resolve()?.declaration?.qualifiedName?.asString() == entityFqn } }
+            .toList()
+        if (found.size > 1) fail(entityFqn, "multiple implementations of ${superType.substringAfterLast('.')}: ${found.map { it.qualifiedName!!.asString() }.sorted().joinToString()}")
+        return found.singleOrNull()
+    }
+
+    private fun extractExtras(entities: List<EntityModel>): Map<String, List<ExtraModel>> {
+        val byFqn = entities.associateBy { it.fqn }
+        val result = LinkedHashMap<String, MutableList<ExtraModel>>()
+        val seen = HashMap<Pair<String, String>, String>()
+        for (c in resolver.getSymbolsWithAnnotation(P + "ApiExtra").filterIsInstance<KSClassDeclaration>().sortedBy { it.qualifiedName!!.asString() }) {
+            val fqn = c.qualifiedName!!.asString()
+            if (Modifier.DATA !in c.modifiers || !c.isPublic()) fail(fqn, "@ApiExtra requires a public Kotlin data class")
+            val ann = c.annotation("ApiExtra")!!
+            val entityFqn = ann.klass("entity") ?: fail(fqn, "@ApiExtra needs an entity")
+            val entity = byFqn[entityFqn] ?: fail(fqn, "@ApiExtra($entityFqn): not an @Api entity")
+            val mutations = ann.enumNames("mutations").distinct()
+            if (mutations.isEmpty()) fail(fqn, "@ApiExtra needs at least one mutation")
+            for (m in mutations) {
+                if (m !in entity.mutations) fail(fqn, "@ApiExtra targets $m on ${entity.name}, which does not enable ApiMutation.$m")
+                seen.put(entityFqn to m, fqn)?.let { prev -> fail(fqn, "duplicate @ApiExtra for ${entity.name}.$m (already declared by $prev)") }
+            }
+            val params = c.primaryConstructor?.parameters ?: fail(fqn, "@ApiExtra data class needs a primary constructor")
+            if (params.isEmpty()) fail(fqn, "@ApiExtra data class must declare at least one field")
+            val props = c.getDeclaredProperties().associateBy { it.simpleName.asString() }
+            val fields = params.map { p ->
+                val name = p.name!!.asString()
+                val where = "$fqn.$name"
+                val type = typeOf(p.type.resolve(), where, p.type.resolve().isMarkedNullable)
+                if (type.kind == Kind.ENTITY) fail(where, "@ApiExtra cannot take an entity directly: use UUID with @EntityReference(${type.name}::class)")
+                val prop = props[name]
+                val ref = p.annotation("EntityReference") ?: prop?.annotation("EntityReference")
+                if (ref != null && type.kind != Kind.ID) fail(where, "@EntityReference belongs on a UUID property")
+                val refName = ref?.klass("target")?.let { entityNames[it] ?: fail(where, "@EntityReference($it) points to a class that is not an @Api entity") }
+                val restricted = p.annotation("Restricted") ?: prop?.annotation("Restricted")
+                if (restricted != null && restricted.enumName("value") == "READ") fail(where, "@ApiExtra fields are input-only: @Restricted(Restrict.READ) has no effect")
+                ExtraFieldModel(name, type, p.hasDefault, refName, restricted != null)
+            }
+            for (m in mutations) {
+                val reserved = if (m == "DELETE") setOf("id", "expectedVersion") else entity.fields.filter { it.input }.map { Generator.inputName(it) }.toSet()
+                fields.firstOrNull { it.name in reserved }?.let { fail("$fqn.${it.name}", "collides with existing field '${it.name}' of $m input of ${entity.name}") }
+                result.getOrPut(entityFqn) { ArrayList() } += ExtraModel(m, fqn, fields)
+            }
+        }
+        return result.mapValues { (_, list) -> list.sortedBy { it.mutation } }
+    }
+
+    private fun extractSecurityPredicates(entities: List<EntityModel>): List<SecurityPredicateModel> {
+        val byFqn = entities.associateBy { it.fqn }
+        val keywords = setOf("and", "or", "not", "in", "is", "null", "true", "false")
+        val ident = Regex("^[a-zA-Z_][a-zA-Z0-9_]*$")
+        val seen = HashMap<Pair<String, String>, String>()
+        val out = ArrayList<SecurityPredicateModel>()
+        for (c in resolver.getSymbolsWithAnnotation(P + "ApiSecurityPredicate").filterIsInstance<KSClassDeclaration>().sortedBy { it.qualifiedName!!.asString() }) {
+            val fqn = c.qualifiedName!!.asString()
+            if (Modifier.ABSTRACT in c.modifiers || c.classKind != ClassKind.CLASS) fail(fqn, "@ApiSecurityPredicate requires a concrete class")
+            val ann = c.annotation("ApiSecurityPredicate")!!
+            val entityFqn = ann.klass("entity") ?: fail(fqn, "@ApiSecurityPredicate needs an entity")
+            val entity = byFqn[entityFqn] ?: fail(fqn, "@ApiSecurityPredicate($entityFqn): not an @Api entity")
+            val name = ann.string("name")
+            if (!ident.matches(name) || name in keywords) fail(fqn, "@ApiSecurityPredicate name '$name' is not a valid condition identifier")
+            if (entity.fields.any { it.name == name }) fail(fqn, "@ApiSecurityPredicate name '$name' collides with field '${entity.name}.$name'")
+            val matchesInterface = c.getAllSuperTypes().any { st ->
+                st.declaration.qualifiedName?.asString() == "ru.spliterash.core.security.policy.SecurityPredicate" &&
+                    st.arguments.firstOrNull()?.type?.resolve()?.declaration?.qualifiedName?.asString() == entityFqn
+            }
+            if (!matchesInterface) fail(fqn, "@ApiSecurityPredicate(${entity.name}::class, \"$name\") class must implement SecurityPredicate<${entity.name}>")
+            seen.put(entity.name to name, fqn)?.let { prev -> fail(fqn, "duplicate @ApiSecurityPredicate '$name' on ${entity.name} (already declared by $prev)") }
+            out += SecurityPredicateModel(entity.name, name, fqn)
+        }
+        return out.sortedWith(compareBy({ it.entity }, { it.name }))
+    }
 
     private fun flatten(c: KSClassDeclaration): List<KSClassDeclaration> = listOf(c) + c.declarations.filterIsInstance<KSClassDeclaration>().flatMap { flatten(it) }
 
@@ -292,13 +369,15 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
     private fun KSClassDeclaration.getAllSuperTypesDeclarations(): Sequence<KSClassDeclaration> =
         (sequenceOf(this) + getAllSuperTypes().mapNotNull { it.declaration as? KSClassDeclaration }.filter { it.qualifiedName?.asString() != "kotlin.Any" })
 
-    private fun fieldOf(owner: String, p: KSPropertyDeclaration): FieldModel {
+    private fun fieldOf(owner: String, table: String, p: KSPropertyDeclaration): FieldModel {
         val where = "$owner.${p.simpleName.asString()}"
         val input = p.hasAnnotation(P + "Input")
         if (input && p.hasAnnotation(P + "Hidden")) fail(where, "@Hidden and @Input cannot be combined")
         if (input && !p.hasBackingField) fail(where, "@Input on a property that is not persistent")
         val type = typeOf(p.type.resolve(), where, p.type.resolve().isMarkedNullable)
-        val connection = p.annotation("Connection")?.string("name")
+        val connectionAnn = p.annotation("Connection")
+        val connection = connectionAnn?.string("name")
+        val connectionRestricted = connectionAnn?.boolean("restricted") ?: false
         if (connection != null && (type.kind != Kind.ENTITY || type.list || !p.hasAnnotation("jakarta.persistence.ManyToOne"))) {
             fail(where, "@Connection belongs on a @ManyToOne property")
         }
@@ -306,11 +385,16 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
             fail(where, "a reference to an entity must be a @ManyToOne or @OneToOne property (to-many relations are exposed with @Connection on the child)")
         }
         val required = Modifier.LATEINIT in p.modifiers
-        val fk = p.annotation("JoinColumn", "jakarta.persistence.")?.annotation("foreignKey")?.string("name")?.ifEmpty { null }
-        if (type.kind == Kind.ENTITY && fk == null) {
-            fail(where, "a reference needs an explicit foreign key name: @JoinColumn(foreignKey = ForeignKey(name = \"fk_…\")); the name is how a violation is reported against the field")
+        // An explicit @JoinColumn(foreignKey = ForeignKey(name = …)) still wins; otherwise the naming strategy of sp-core names the key.
+        val fk = if (type.kind == Kind.ENTITY && !type.list && !isInverseSide(p)) foreignKeyName(table, p) else null
+        val restricted = p.annotation("Restricted")
+        val restrictMode = restricted?.enumName("value") ?: "READ_WRITE"
+        val restrictedRead = restricted != null && (restrictMode == "READ_WRITE" || restrictMode == "READ")
+        val restrictedWrite = restricted != null && input && (restrictMode == "READ_WRITE" || restrictMode == "WRITE")
+        if (restricted != null && !restrictedRead && !restrictedWrite) {
+            fail(where, "@Restricted(Restrict.WRITE) requires @Input")
         }
-        return FieldModel(p.simpleName.asString(), type, input, required, connection, null, false, fk, p.hasAnnotation(P + "Restricted"))
+        return FieldModel(p.simpleName.asString(), type, input, required, connection, connectionRestricted, null, false, fk, restrictedRead, restrictedWrite)
     }
 
     // ---- types
@@ -344,9 +428,9 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
                         val name = entityNames[q] ?: fail(where, "refers to entity $q, which is not an @Api type; mark the property @Hidden or the entity @Api")
                         TypeRef(Kind.ENTITY, name, q, list, nullable)
                     }
-                    Modifier.SEALED in c.modifiers -> TypeRef(Kind.POLY, jsonModel(c).name, q, list, nullable)
+                    Modifier.SEALED in c.modifiers || c.hasAnnotation(P + "ApiPolymorphic") -> TypeRef(Kind.POLY, jsonModel(c).name, q, list, nullable)
                     Modifier.DATA in c.modifiers -> TypeRef(Kind.OBJECT, jsonModel(c).name, q, list, nullable)
-                    else -> fail(where, "the type $q cannot be expressed in GraphQL (supported: String, Int, Long, Double, Boolean, UUID, Instant, Duration, enums, @Api entities, data classes, sealed hierarchies and lists of them); mark the property @Hidden")
+                    else -> fail(where, "the type $q cannot be expressed in GraphQL (supported: String, Int, Long, Double, Boolean, UUID, Instant, Duration, enums, @Api entities, data classes, sealed hierarchies, @ApiPolymorphic interfaces and lists of them); mark the property @Hidden")
                 }
             }
         }
@@ -361,11 +445,13 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
         val fqn = c.qualifiedName!!.asString()
         json[fqn]?.let { return it }
         val name = rename ?: c.annotation("ApiName")?.string("value") ?: c.simpleName.asString()
-        if (Modifier.SEALED in c.modifiers) {
-            val subs = c.getSealedSubclasses().filter { Modifier.ABSTRACT !in it.modifiers && Modifier.SEALED !in it.modifiers }.toList()
+        val sealed = Modifier.SEALED in c.modifiers
+        if (sealed || c.hasAnnotation(P + "ApiPolymorphic")) {
+            val subs = if (sealed) c.getSealedSubclasses().filter { Modifier.ABSTRACT !in it.modifiers && Modifier.SEALED !in it.modifiers }.toList() else variants(c)
+            if (subs.isEmpty()) fail(fqn, "a polymorphic type needs at least one variant" + if (sealed) "" else ": annotate its implementations in this module with @ApiVariant")
             // Placeholder first: a subtype may refer back to the root.
             json[fqn] = JsonModel(fqn, name, emptyList(), true, emptyList(), parent)
-            val subtypes = subs.map { s -> SubtypeModel(s.qualifiedName!!.asString(), discriminator(s, c)) }.sortedBy { it.key }
+            val subtypes = subs.map { s -> SubtypeModel(s.qualifiedName!!.asString(), if (sealed) discriminator(s, c) else variantKey(s)) }.sortedBy { it.key }
             subtypes.groupBy { it.key }.filterValues { it.size > 1 }.forEach { (k, v) -> fail(fqn, "two subtypes have the discriminator '$k': ${v.joinToString { it.fqn }}") }
             subs.forEach { jsonModel(it, fqn) }
             return JsonModel(fqn, name, emptyList(), true, subtypes, parent).also { json[fqn] = it }
@@ -384,6 +470,19 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
         return JsonModel(fqn, name, fields, false, emptyList(), parent).also { json[fqn] = it }
     }
 
+    /** The classes of this module annotated with @ApiVariant that implement the interface, wherever they are declared. */
+    private fun variants(root: KSClassDeclaration): List<KSClassDeclaration> {
+        val rootName = root.qualifiedName!!.asString()
+        return resolver.getSymbolsWithAnnotation(P + "ApiVariant").filterIsInstance<KSClassDeclaration>()
+            .filter { v -> Modifier.ABSTRACT !in v.modifiers && v.classKind == ClassKind.CLASS && v.getAllSuperTypes().any { it.declaration.qualifiedName?.asString() == rootName } }.toList()
+    }
+
+    private fun variantKey(variant: KSClassDeclaration): String {
+        val key = variant.annotation("ApiVariant")?.string("value").orEmpty()
+        if (key.isBlank()) fail(variant.qualifiedName!!.asString(), "@ApiVariant needs a non-blank key")
+        return key
+    }
+
     private fun discriminator(sub: KSClassDeclaration, root: KSClassDeclaration): String {
         sub.annotation("ApiName")?.string("value")?.let { return it }
         val rootName = root.simpleName.asString()
@@ -394,6 +493,20 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
 
     // ---- constraints
 
+    private fun isInverseSide(p: KSPropertyDeclaration) = p.annotation("OneToOne", "jakarta.persistence.")?.string("mappedBy")?.isNotEmpty() == true
+
+    /** The column of a to-one property (`category` → `category_id`) or a plain one. */
+    private fun joinColumnName(p: KSPropertyDeclaration): String =
+        p.annotation("JoinColumn", "jakarta.persistence.")?.string("name")?.ifEmpty { null } ?: (ConstraintNames.snake(p.simpleName.asString()) + "_id")
+
+    private fun columnName(p: KSPropertyDeclaration): String =
+        if (p.hasAnnotation("jakarta.persistence.ManyToOne") || p.hasAnnotation("jakarta.persistence.OneToOne")) joinColumnName(p)
+        else p.annotation("Column", "jakarta.persistence.")?.string("name")?.ifEmpty { null } ?: ConstraintNames.snake(p.simpleName.asString())
+
+    private fun foreignKeyName(table: String, p: KSPropertyDeclaration): String =
+        p.annotation("JoinColumn", "jakarta.persistence.")?.annotation("foreignKey")?.string("name")?.ifEmpty { null }
+            ?: ConstraintNames.foreignKey(table, listOf(joinColumnName(p)))
+
     private fun tableName(c: KSClassDeclaration): String {
         val table = c.annotation("Table", "jakarta.persistence.")?.string("name")?.ifEmpty { null }
         val entityName = c.annotation("Entity", "jakarta.persistence.")?.string("name")?.ifEmpty { null }
@@ -402,21 +515,49 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
 
     private fun constraints(c: KSClassDeclaration, fields: List<FieldModel>): List<ConstraintModel> {
         val result = ArrayList<ConstraintModel>()
-        fun field(column: String) = fields.firstOrNull { snake(it.name) == column || (it.type.kind == Kind.ENTITY && snake(it.name) + "_id" == column) }?.name
-            ?: fail(c.qualifiedName!!.asString(), "constraint column '$column' matches no property")
+        val allPersistent = c.getAllSuperTypesDeclarations().flatMap { it.getDeclaredProperties() }
+            .filter { it.hasBackingField && !it.hasAnnotation("jakarta.persistence.Transient") && !it.isDelegated() }
+            .toList()
+        fun visibleField(column: String): String? {
+            fields.firstOrNull { snake(it.name) == column || (it.type.kind == Kind.ENTITY && snake(it.name) + "_id" == column) }?.let { return it.name }
+            if (allPersistent.any { columnName(it) == column || joinColumnName(it) == column }) return null
+            fail(c.qualifiedName!!.asString(), "constraint column '$column' matches no property")
+        }
         val table = c.annotation("Table", "jakarta.persistence.")
         table?.annotationList("uniqueConstraints")?.forEach { u ->
-            val name = u.string("name")
-            if (name.isEmpty()) fail(c.qualifiedName!!.asString(), "a @UniqueConstraint needs a name: it is how a violation is reported against the fields")
-            result += ConstraintModel(name, "UNIQUE", u.stringList("columnNames").map(::field))
+            val columns = u.stringList("columnNames")
+            result += ConstraintModel(u.string("name").ifEmpty { ConstraintNames.inlineUnique(tableName(c), columns) }, "UNIQUE", columns.mapNotNull(::visibleField))
         }
         table?.annotationList("indexes")?.filter { it.boolean("unique") }?.forEach { i ->
-            val name = i.string("name")
-            if (name.isEmpty()) fail(c.qualifiedName!!.asString(), "a unique @Index needs a name")
-            result += ConstraintModel(name, "UNIQUE", i.string("columnList").split(',').map { it.trim().substringBefore(' ') }.map(::field))
+            val columns = i.string("columnList").split(',').map { it.trim().substringBefore(' ') }
+            result += ConstraintModel(i.string("name").ifEmpty { ConstraintNames.inlineUnique(tableName(c), columns) }, "UNIQUE", columns.mapNotNull(::visibleField))
         }
-        c.annotations.filter { it.shortName.asString() == "DbConstraint" }.forEach { a ->
-            result += ConstraintModel(a.string("name"), "DB", a.stringList("fields").onEach { f -> if (fields.none { it.name == f }) fail(c.qualifiedName!!.asString(), "@DbConstraint field '$f' does not exist") })
+        fun readDbConstraints(annotations: Sequence<KSAnnotation>, where: String, propertyName: String?) {
+            fun handle(a: KSAnnotation) {
+                if (a.annotationType.resolve().declaration.qualifiedName?.asString() == P + "DbConstraint") {
+                    val constraintName = a.string("name").ifEmpty { fail(where, "@DbConstraint needs a name") }
+                    val declaredFields = a.stringList("fields")
+                    val resolved = if (propertyName != null) {
+                        if (declaredFields.isNotEmpty()) fail(where, "@DbConstraint on a property cannot specify fields")
+                        listOf(propertyName)
+                    } else {
+                        if (declaredFields.isEmpty()) fail(where, "@DbConstraint on a class needs fields")
+                        declaredFields.onEach { f -> if (fields.none { it.name == f }) fail(where, "@DbConstraint field '$f' does not exist") }
+                    }
+                    result += ConstraintModel(constraintName, "DB", resolved)
+                } else {
+                    @Suppress("UNCHECKED_CAST")
+                    ((a.arg("value") as? List<KSAnnotation>).orEmpty()).forEach(::handle)
+                }
+            }
+            annotations.filter { it.shortName.asString() == "DbConstraint" || it.shortName.asString() == "Container" }.forEach(::handle)
+        }
+        readDbConstraints(c.annotations, c.qualifiedName!!.asString(), null)
+        c.persistentProperties().filter { p -> fields.any { it.name == p.simpleName.asString() } }.forEach { p ->
+            readDbConstraints(p.annotations, "${c.qualifiedName!!.asString()}.${p.simpleName.asString()}", p.simpleName.asString())
+            if (p.annotation("Column", "jakarta.persistence.")?.boolean("unique") == true || p.annotation("JoinColumn", "jakarta.persistence.")?.boolean("unique") == true) {
+                result += ConstraintModel(ConstraintNames.inlineUnique(tableName(c), listOf(columnName(p))), "UNIQUE", listOf(p.simpleName.asString()))
+            }
         }
         fields.filter { it.fkName != null }.forEach { result += ConstraintModel(it.fkName!!, "FK", listOf(it.name)) }
         return result.sortedBy { it.name }
@@ -426,14 +567,14 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
     private fun metaConstraints(c: KSClassDeclaration, meta: Boolean): List<ConstraintModel> {
         if (!meta) return emptyList()
         val holder = c.getAllSuperTypesDeclarations().flatMap { it.getDeclaredProperties() }.first { it.simpleName.asString() == "holder" && it.hasBackingField }
-        return listOfNotNull(fieldOf(c.qualifiedName!!.asString(), holder).fkName?.let { ConstraintModel(it, "DB", emptyList()) }, ConstraintModel(tableName(c) + "_holder_id_key", "DB", emptyList()))
+        return listOfNotNull(fieldOf(c.qualifiedName!!.asString(), tableName(c), holder).fkName?.let { ConstraintModel(it, "DB", emptyList()) }, ConstraintModel(ConstraintNames.inlineUnique(tableName(c), listOf(joinColumnName(holder))), "DB", emptyList()))
     }
 
     /** What the template link adds to the table of a templated entity: the key of the instance, the all-or-nothing check and the unique key (the static SQL). */
     private fun linkConstraints(c: KSClassDeclaration, templated: Boolean): List<ConstraintModel> {
         if (!templated) return emptyList()
         val table = tableName(c)
-        return listOf("fk_template_link_instance", table + "_template_link_chk", table + "_template_key_uq").map { ConstraintModel(it, "DB", emptyList()) }
+        return listOf(ConstraintNames.foreignKey(table, listOf("template_instance_id")), table + "_template_link_chk", table + "_template_key_uq").map { ConstraintModel(it, "DB", emptyList()) }
     }
 
     // ---- references, connections
@@ -453,7 +594,7 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
                 val t = p.type.resolve().declaration.qualifiedName?.asString() ?: continue
                 val target = entityNames[t] ?: continue
                 if (p.hasAnnotation("jakarta.persistence.ManyToOne")) {
-                    result += ReferenceModel(c.simpleName.asString(), p.simpleName.asString(), target, "FK", null, false, p.annotation("JoinColumn", "jakarta.persistence.")?.annotation("foreignKey")?.string("name")?.ifEmpty { null })
+                    result += ReferenceModel(c.simpleName.asString(), p.simpleName.asString(), target, "FK", null, false, foreignKeyName(tableName(c), p))
                 }
             }
         }
@@ -489,7 +630,7 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
     private fun connections(api: List<KSClassDeclaration>, entities: List<EntityModel>): List<ConnectionModel> {
         val result = ArrayList<ConnectionModel>()
         for (e in entities) for (f in e.fields.filter { it.connection != null }) {
-            result += ConnectionModel(f.type.name, f.connection!!, e.name, f.name, null, null)
+            result += ConnectionModel(f.type.name, f.connection!!, e.name, f.name, null, null, f.connectionRestricted)
         }
         resolver.getAllFiles().flatMap { it.declarations }.filterIsInstance<KSClassDeclaration>().flatMap { flatten(it) }.forEach { c ->
             val st = c.getAllSuperTypes().firstOrNull { it.declaration.qualifiedName?.asString() == P + "Connections" } ?: return@forEach
@@ -500,7 +641,8 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
                 val value = childType.arguments.getOrNull(1)?.type?.resolve()?.arguments?.firstOrNull()?.type?.resolve()
                 val child = value?.declaration?.qualifiedName?.asString()?.let { entityNames[it] }
                     ?: fail("${c.qualifiedName!!.asString()}.${fn.simpleName.asString()}", "a @Connection function must return Map<UUID, List<Child>> of an @Api entity")
-                result += ConnectionModel(parentName, fn.annotation("Connection")!!.string("name"), child, null, fn.simpleName.asString(), c.qualifiedName!!.asString())
+                val conn = fn.annotation("Connection")!!
+                result += ConnectionModel(parentName, conn.string("name"), child, null, fn.simpleName.asString(), c.qualifiedName!!.asString(), conn.boolean("restricted"))
             }
         }
         for (m in stateMachines()) if (m.logged && m.entityName != null) {
@@ -614,9 +756,11 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
 
     private fun KSAnnotation.arg(name: String): Any? = arguments.firstOrNull { it.name?.asString() == name }?.value
     private fun KSAnnotation.string(name: String): String = arg(name) as? String ?: ""
-    private fun KSAnnotation.boolean(name: String): Boolean = arg(name) as? Boolean ?: false
+    private fun KSAnnotation.boolean(name: String, default: Boolean = false): Boolean = arg(name) as? Boolean ?: default
     @Suppress("UNCHECKED_CAST")
     private fun KSAnnotation.stringList(name: String): List<String> = (arg(name) as? List<String>).orEmpty()
+    private fun KSAnnotation.enumName(name: String): String? =
+        arg(name)?.let { (it as? KSType)?.declaration?.simpleName?.asString() ?: (it as? KSClassDeclaration)?.simpleName?.asString() ?: it.toString().substringAfterLast('.') }
     private fun KSAnnotation.enumNames(name: String): List<String> =
         (arg(name) as? List<*>).orEmpty().map { (it as? KSType)?.declaration?.simpleName?.asString() ?: it.toString().substringAfterLast('.') }
     private fun KSAnnotation.klass(name: String): String? = (arg(name) as? KSType)?.declaration?.qualifiedName?.asString()
@@ -625,7 +769,7 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
     private fun KSAnnotation.annotationList(name: String): List<KSAnnotation> = (arg(name) as? List<KSAnnotation>).orEmpty()
 
     companion object {
-        fun snake(s: String): String = s.replace(Regex("([a-z0-9])([A-Z])"), "$1_$2").lowercase()
+        fun snake(s: String): String = ConstraintNames.snake(s)
 
         /** English plural of a lower camel type name: \`category\` → \`categories\`, \`box\` → \`boxes\`, \`product\` → \`products\`. */
         fun plural(typeName: String): String {

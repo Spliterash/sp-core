@@ -25,7 +25,7 @@ class ReferencesTest : ApiTest() {
             mapOf("i" to mapOf("name" to name, "content" to refs.map { mapOf("packContent" to mapOf("packId" to it)) })),
         ).let { check(it.get("createRewardPack.__typename") == "RewardPack") { it.toString() }; it.get("createRewardPack.id") as String }
 
-    private val deletePack = "mutation(\$id: ID!) { deleteRewardPack(id: \$id, expectedVersion: 0) { __typename ... on HasReferences { references { type field count } } } }"
+    private val deletePack = "mutation(\$id: ID!) { deleteRewardPack(input: { id: \$id, expectedVersion: 0 }) { __typename ... on HasReferences { references { type field count } } } }"
 
     @Test
     fun `a rolled back delete reports the references from a separate read-only transaction, without 25P02`() {
@@ -34,7 +34,7 @@ class ReferencesTest : ApiTest() {
         val root = LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME) as Logger
         root.addAppender(appender)
         val result = try {
-            graphql.execute("mutation { deleteProductCategory(id: \"${category.id}\", expectedVersion: 0) { __typename ... on HasReferences { references { type field count } } } }")
+            graphql.execute("mutation { deleteProductCategory(input: { id: \"${category.id}\", expectedVersion: 0 }) { __typename ... on HasReferences { references { type field count } } } }")
         } finally {
             root.detachAppender(appender)
         }

@@ -12,6 +12,7 @@ import ru.spliterash.core.annotations.ValidationFailedException
 import ru.spliterash.core.annotations.VersionConflictException
 import ru.spliterash.core.annotations.Violation
 import ru.spliterash.core.data.entity.BaseEntity
+import ru.spliterash.core.data.events.EntityEvents
 import ru.spliterash.core.graphql.api.BulkItemRef
 import ru.spliterash.core.graphql.api.ReferenceUse
 import ru.spliterash.core.graphql.api.Violations
@@ -33,6 +34,7 @@ class MutationSupport(
     private val registry: () -> ApiRegistry,
     private val groups: ReferenceGroups,
     private val properties: ApiProperties,
+    private val events: EntityEvents? = null,
 ) {
     /** The record, or `NotFound`: a record the caller cannot read is as good as missing. */
     fun <E : Any> load(type: Class<E>, typeName: String, id: UUID): E = when (val access = policy.grant(Perms.read(typeName))) {
@@ -42,14 +44,14 @@ class MutationSupport(
             val cb = entityManager.criteriaBuilder
             val query = cb.createQuery(type)
             val root = query.from(type)
-            query.select(root).where(*listOfNotNull(cb.equal(root.get<UUID>(BaseEntity::id.name), id), policy.predicate(Perms.read(typeName), root, cb)).toTypedArray())
+            query.select(root).where(*listOfNotNull(cb.equal(root.get<UUID>(BaseEntity::id.name), id), policy.predicate(Perms.read(typeName), root, cb, query)).toTypedArray())
             entityManager.createQuery(query).resultList.firstOrNull()
         }
     } ?: throw NotFoundException(typeName, id)
 
-    /** `VersionConflict` unless the record still has the version the client saw. */
-    fun checkVersion(typeName: String, id: UUID, actual: Int, expected: Int) {
-        if (actual != expected) throw VersionConflictException(typeName, id, actual)
+    /** `VersionConflict` when [expected] is supplied and the record no longer has that version. */
+    fun checkVersion(typeName: String, id: UUID, actual: Int, expected: Int?) {
+        if (expected != null && actual != expected) throw VersionConflictException(typeName, id, actual)
     }
 
     /** `ValidationFailed` with every violation, or nothing when there are none. */
@@ -82,20 +84,30 @@ class MutationSupport(
         val cb = entityManager.criteriaBuilder
         val query = cb.createQuery(UUID::class.java)
         val root = query.from(type)
-        query.select(root.get<UUID>(BaseEntity::id.name)).where(*listOfNotNull(root.get<UUID>(BaseEntity::id.name).`in`(ids), policy.predicate(Perms.read(typeName), root, cb)).toTypedArray())
+        query.select(root.get<UUID>(BaseEntity::id.name)).where(*listOfNotNull(root.get<UUID>(BaseEntity::id.name).`in`(ids), policy.predicate(Perms.read(typeName), root, cb, query)).toTypedArray())
         return entityManager.createQuery(query).resultList.toSet()
     }
 
     fun persist(entity: Any) {
         entityManager.persist(entity)
         entityManager.flush()
+        events?.created(entity)
     }
 
     fun flush() = entityManager.flush()
 
+    /** The state before an update, for [updated]. */
+    fun <E : BaseEntity> snapshot(entity: E): E? = events?.snapshot(entity)
+
+    /** Tells the listeners of the application about a flushed update; an input that changed nothing is not one. */
+    fun <E : BaseEntity> updated(entity: E, previous: E?) {
+        if (previous != null && entity.version != previous.version) events?.updated(entity, previous)
+    }
+
     /** Deletes the record; a foreign key that still points to it fails the flush and is translated after the rollback. */
     fun remove(entity: Any) {
         removeMetas(entity)
+        events?.deleted(entity)
         entityManager.remove(entity)
         entityManager.flush()
     }

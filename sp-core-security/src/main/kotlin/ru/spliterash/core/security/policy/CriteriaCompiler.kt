@@ -1,9 +1,11 @@
 package ru.spliterash.core.security.policy
 
+import jakarta.persistence.criteria.AbstractQuery
 import jakarta.persistence.criteria.CriteriaBuilder
 import jakarta.persistence.criteria.Expression
 import jakarta.persistence.criteria.From
 import jakarta.persistence.criteria.Predicate
+import ru.spliterash.core.security.principal.SecurityPrincipal
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -22,6 +24,9 @@ class CriteriaCompiler(
     private val principalId: UUID?,
     private val now: Instant,
     private val joinAt: (List<String>) -> From<*, *> = DirectJoins(root)::at,
+    private val query: AbstractQuery<*>? = null,
+    private val principal: SecurityPrincipal = if (principalId == null) SecurityPrincipal.ANONYMOUS else SecurityPrincipal(principalId, null, emptySet()),
+    private val predicates: SecurityPredicateRegistry = SecurityPredicateRegistry.EMPTY,
 ) {
     /** Creates each join once per query. */
     class DirectJoins(private val root: From<*, *>) {
@@ -37,10 +42,12 @@ class CriteriaCompiler(
     @Suppress("UNCHECKED_CAST")
     private fun <T : Any> bound(value: T): Expression<T> = (cb as org.hibernate.query.criteria.HibernateCriteriaBuilder).value(value) as Expression<T>
 
-    fun compile(node: Node): Predicate = when (node) {
-        is And -> cb.and(*node.items.map(::compile).toTypedArray())
-        is Or -> cb.or(*node.items.map(::compile).toTypedArray())
-        is Not -> cb.not(compile(node.item))
+    fun compile(node: Node): Predicate = compile(node, false)
+
+    private fun compile(node: Node, negated: Boolean): Predicate = when (node) {
+        is And -> cb.and(*node.items.map { compile(it, negated) }.toTypedArray())
+        is Or -> cb.or(*node.items.map { compile(it, negated) }.toTypedArray())
+        is Not -> cb.not(compile(node.item, true))
         is IsNull -> path(node.path).let { if (node.negated) cb.isNotNull(it) else cb.isNull(it) }
         is In -> {
             val p = path(node.path)
@@ -49,6 +56,17 @@ class CriteriaCompiler(
             in_
         }
         is Cmp -> compare(node)
+        is CustomPredicate -> custom(node, negated)
+    }
+
+    private fun custom(node: CustomPredicate, negated: Boolean): Predicate {
+        val target = if (node.path.isEmpty()) root else joinAt(node.path)
+        val q = query ?: cb.createQuery()
+        val p = predicates.get(node.entity, node.name).toPredicate(target, q, cb, principal, now)
+        if (node.path.isEmpty()) return p
+        val present = cb.isNotNull(target.get<Any>("id"))
+        // Under a `not` a missing reference must stay unknown: FALSE would turn into an allowed row.
+        return if (negated) cb.isTrue(cb.selectCase<Boolean>().`when`(present, p).otherwise(cb.nullLiteral(Boolean::class.javaObjectType))) else cb.and(present, p)
     }
 
     @Suppress("UNCHECKED_CAST")

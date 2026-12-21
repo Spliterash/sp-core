@@ -82,18 +82,3 @@ class MutationTransaction(
         return null
     }
 }
-
-/** Fails with [VersionConflictException] unless the record still has the version the client saw. */
-fun <E : BaseEntity> E.expectVersion(expected: Int): E {
-    if (version != expected) throw VersionConflictException(Hibernate.getClassLazy(this).simpleName, id, version)
-    return this
-}
-
-/**
- * Turns a failure of the finished transaction into the error the client should see (for example a foreign key
- * violation into `HasReferences`). Called after the rollback; it may read the database in a new transaction.
- */
-fun interface ConstraintViolationResolver {
-    /** The error to throw instead of [error], or null when this resolver does not know it. */
-    fun resolve(error: Throwable): Throwable?
-}

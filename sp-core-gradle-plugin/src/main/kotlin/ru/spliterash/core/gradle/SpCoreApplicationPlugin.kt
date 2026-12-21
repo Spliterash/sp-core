@@ -17,7 +17,8 @@ import ru.spliterash.core.gradle.migration.SpCoreVerifyMigrationsTask
  * `io.github.spliterash.spcore.application`: the module plugin plus the schema pipeline.
  *
  * `spCoreAssembleSchema` writes `META-INF/sp-core/{schema.graphqls,manifest.json}` into a generated resource directory
- * that is part of the main source set, so `processResources` and every jar of the application contain them.
+ * that is part of the main source set, so `processResources` and every jar of the application contain them; the schema is also copied
+ * to `build/sp-core/schema.graphqls`.
  */
 class SpCoreApplicationPlugin : Plugin<Project> {
     override fun apply(project: Project) = with(project) {
@@ -31,6 +32,7 @@ class SpCoreApplicationPlugin : Plugin<Project> {
             task.outputDirectory.convention(generated)
             task.moduleName.convention(path)
             task.reportFile.convention(layout.buildDirectory.file("sp-core/error-inference.txt"))
+            task.schemaCopy.convention(layout.buildDirectory.file("sp-core/schema.graphqls"))
             task.rolesDirectory.fileProvider(provider { layout.projectDirectory.dir("src/main/resources/roles").asFile.takeIf { it.isDirectory } })
             task.spCoreVersion.convention(SpCoreVersion.VALUE)
             task.projectClasses.from(main.output.classesDirs)
@@ -47,23 +49,8 @@ class SpCoreApplicationPlugin : Plugin<Project> {
         }
         main.resources.srcDir(assemble.flatMap { it.outputDirectory })
 
-        val schemaFile = layout.projectDirectory.file(SCHEMA_FILE)
-        val assembledSchema = assemble.flatMap { it.outputDirectory.file(SpCoreAssembleSchemaTask.SCHEMA) }
-        val update = tasks.register("spCoreUpdateSchema", SpCoreUpdateSchemaTask::class.java) { task ->
-            task.group = GROUP
-            task.description = "Copies the assembled schema to $SCHEMA_FILE."
-            task.assembled.set(assembledSchema)
-            task.committed.set(schemaFile)
-        }
-        val verify = tasks.register("spCoreVerifySchema", SpCoreVerifySchemaTask::class.java) { task ->
-            task.group = GROUP
-            task.description = "Fails when $SCHEMA_FILE differs from the assembled schema."
-            task.mustRunAfter(update)
-            task.assembled.set(assembledSchema)
-            // A missing file is reported by the task itself, with the hint; as a declared input it would fail validation first.
-            task.committed.fileProvider(provider { schemaFile.asFile.takeIf { it.isFile } })
-        }
-        tasks.named("check") { it.dependsOn(verify) }
+        // The schema is a build artifact and is not committed: check assembles (and so validates) it.
+        tasks.named("check") { it.dependsOn(assemble) }
         registerMigrations(main)
         registerStateMachines(main, assemble)
         Unit
@@ -145,6 +132,5 @@ class SpCoreApplicationPlugin : Plugin<Project> {
 
     private companion object {
         const val GROUP = "sp-core"
-        const val SCHEMA_FILE = "schema.graphqls"
     }
 }

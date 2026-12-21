@@ -2,14 +2,14 @@ package ru.spliterash.core.graphql
 
 import org.springframework.boot.context.properties.ConfigurationProperties
 
-/** `spcore.graphql.*`: limits of the GraphQL API. */
-@ConfigurationProperties("spcore.graphql")
+/** `sp-core.graphql.*`: limits of the GraphQL API. */
+@ConfigurationProperties("sp-core.graphql")
 class ApiProperties {
     /** Deepest selection a query may have. */
     var maxDepth: Int = 12
 
     /** Largest complexity of a query (a connection multiplies the complexity of its node by its page size). */
-    var maxComplexity: Int = 5000
+    var maxComplexity: Int = 20_000
 
     /** Page size when the client sends none. */
     var defaultPageSize: Int = 20

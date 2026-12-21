@@ -12,9 +12,7 @@ Tasks of the application plugin:
 
 | Task | What it does |
 | --- | --- |
-| `spCoreAssembleSchema` | the analysis above; cacheable, second run is `UP-TO-DATE` (`AssembleSchemaFunctionalTest`) |
-| `spCoreUpdateSchema` | copies the assembled schema to `schema.graphqls` next to the build script |
-| `spCoreVerifySchema` | fails `check` when `schema.graphqls` is stale, with the hint `./gradlew spCoreUpdateSchema` (`VerifySchemaFunctionalTest`) |
+| `spCoreAssembleSchema` | the analysis above; cacheable, second run is `UP-TO-DATE` (`AssembleSchemaFunctionalTest`); also writes `build/sp-core/schema.graphqls`, and `check` depends on it: the schema is not committed |
 
 A module that uses sp-core annotations without the plugin has no index and fails the assembly with the module path and the
 plugin id (`MissingIndexFunctionalTest`).
@@ -68,7 +66,7 @@ alphabetically; a scalar result is rejected (`UnionRewriteTest`). The schema is 
 ## Manifest
 
 `manifest.json` lists every entry point with its errors and every error with its class and category
-(`ManifestWriterTest`). Example: [`sp-core-example` output](../sp-core-example/schema.graphqls).
+(`ManifestWriterTest`). Example: the output of `:sp-core-example:spCoreAssembleSchema` in `sp-core-example/build/sp-core/schema.graphqls`.
 
 ## Warnings
 

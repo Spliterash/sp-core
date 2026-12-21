@@ -48,7 +48,8 @@ internal object PolicyChecks {
         }
         for (a in model.actions) mutations[a.field ?: if (a.entity != null) a.name + a.entity else a.name] = if (a.entity != null) "${a.entity}.actions.${a.name}" else "global.${a.name}"
         for (g in RolePolicyBuilder.BUILTIN_GLOBALS) mutations[g] = "global.$g"
-        val subscriptions = model.subscriptions.map { it.name }.toSet()
+        val subscriptions = model.subscriptions.associate { it.name to "${it.entity}.subscriptions.${it.name}" } +
+            model.entities.filter { it.subscribe }.associate { "on${it.name}" to "${it.name}.subscribe" }
         val known = model.permissions.map { it.key }.toSet() + RolePolicyBuilder.BUILTIN_GLOBALS.map { "global.$it" }
         val out = ArrayList<String>()
         val types = Parser().parseDocument(graphql.parser.ParserEnvironment.newParserEnvironment().document(schema).parserOptions(graphql.parser.ParserOptions.getDefaultSdlParserOptions()).build()).definitions.filterIsInstance<ObjectTypeDefinition>()
@@ -60,7 +61,9 @@ internal object PolicyChecks {
             else if (key !in known) out += "Mutation.${f.name} needs the permission '${key}', which is not in the catalog"
         }
         for (t in types.filter { it.name == "Subscription" }) for (f in t.fieldDefinitions) {
-            if (f.name !in subscriptions) out += "Subscription.${f.name} has no permission: declare it with @ApiSubscription(Entity::class, \"${f.name}\")"
+            val key = subscriptions[f.name]
+            if (key == null) out += "Subscription.${f.name} has no permission: declare it with @ApiSubscription(Entity::class, \"${f.name}\")"
+            else if (key !in known) out += "Subscription.${f.name} needs the permission '${key}', which is not in the catalog"
         }
         return out
     }

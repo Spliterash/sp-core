@@ -6,6 +6,7 @@ package ru.spliterash.core.data.config
  */
 object SpCoreHibernateSettings {
     const val DIALECT = "ru.spliterash.core.data.entity.TextPostgreSQLDialect"
+    const val IMPLICIT_NAMING = "ru.spliterash.core.data.entity.SpCoreImplicitNamingStrategy"
     const val NAMING = "ru.spliterash.core.data.entity.SnakeCaseNamingStrategy"
 
     /** Plain Hibernate keys (without any Spring prefix). */

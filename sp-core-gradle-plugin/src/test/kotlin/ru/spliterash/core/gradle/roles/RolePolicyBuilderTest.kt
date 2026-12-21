@@ -125,6 +125,42 @@ class RolePolicyBuilderTest {
     }
 
     @Test
+    fun `write-only restricted field accepts write grants and rejects read grants`() {
+        val ok = roles("admin.yml" to "role: admin\ngrants:\n  Account:\n    fields:\n      prime:\n        write: true\n")
+        assertEquals(emptyList<String>(), ok.errors)
+        assertTrue("Account.fields.prime.write" in ok.grants("admin"))
+
+        val bad = roles("bad.yml" to "role: bad\ngrants:\n  Account:\n    fields:\n      prime:\n        read: true\n")
+        assertTrue(bad.errors.any { "readable without a grant" in it }, bad.errors.toString())
+    }
+
+    @Test
+    fun `custom security predicates and restricted extra fields compile and validate at build time`() {
+        val ok = roles(
+            "custom.yml" to """
+                role: custom
+                grants:
+                  Account:
+                    read: "active and not parent.active or level >= 5"
+                    fields:
+                      forceSync:
+                        write: true
+            """,
+        )
+        assertEquals(emptyList<String>(), ok.errors)
+        assertTrue("Account.fields.forceSync.write" in ok.grants("custom"))
+
+        val unknownPred = roles("bad1.yml" to "role: bad1\ngrants:\n  Account:\n    read: \"ghostPred\"\n")
+        assertTrue(unknownPred.errors.any { "has no security predicate 'ghostPred'" in it }, unknownPred.errors.toString())
+
+        val bareField = roles("bad2.yml" to "role: bad2\ngrants:\n  Account:\n    read: \"nickname\"\n")
+        assertTrue(bareField.errors.any { "expected a comparison" in it }, bareField.errors.toString())
+
+        val extraRead = roles("bad3.yml" to "role: bad3\ngrants:\n  Account:\n    fields:\n      forceSync:\n        read: true\n")
+        assertTrue(extraRead.errors.any { "readable without a grant" in it }, extraRead.errors.toString())
+    }
+
+    @Test
     fun `a mutation without a permission and a subscription nobody declared are reported`() {
         val schema = "type Mutation {\n  createAccount: Account!\n  mystery: Account!\n}\ntype Subscription {\n  ticks: Account!\n}\n"
         val problems = PolicyChecks.rootFields(schema, model)

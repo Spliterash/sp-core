@@ -5,6 +5,7 @@ import org.springframework.context.ApplicationEventPublisher
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import ru.spliterash.core.data.entity.BaseEntity
+import ru.spliterash.core.data.query.get
 
 /** The meta of a holder for application code: the same tables the API reads. Runs in the transaction of the caller. */
 @Transactional(propagation = Propagation.MANDATORY)
@@ -13,7 +14,7 @@ open class MetaService(private val entityManager: EntityManager, private val eve
         val cb = entityManager.criteriaBuilder
         val query = cb.createQuery(type)
         val root = query.from(type)
-        query.select(root).where(cb.equal(root.get<Any>("holder"), holder))
+        query.select(root).where(cb.equal(root.get(MetaEntity<*>::holder), holder))
         return entityManager.createQuery(query).resultList.firstOrNull()
     }
 
@@ -50,14 +51,3 @@ open class MetaService(private val entityManager: EntityManager, private val eve
         events.publishEvent(MetaDetached(meta))
     }
 }
-
-inline fun <reified M : MetaEntity<*>> MetaService.find(holder: BaseEntity): M? = find(M::class.java, holder)
-
-/** Published in the transaction of the change, after the flush: by the API mutations and by [MetaService] alike. */
-class MetaAttached(val meta: MetaEntity<*>)
-
-/** [changed] are the names of the properties the update changed. */
-class MetaUpdated(val meta: MetaEntity<*>, val changed: List<String> = emptyList())
-
-/** [meta] is already removed; its holder is still readable. */
-class MetaDetached(val meta: MetaEntity<*>)

@@ -24,6 +24,7 @@ class SpCoreDefaultsPostProcessor : EnvironmentPostProcessor {
             "spring.jpa.database-platform" to SpCoreHibernateSettings.DIALECT,
             "spring.jpa.hibernate.ddl-auto" to "validate",
             "spring.jpa.hibernate.naming.physical-strategy" to SpCoreHibernateSettings.NAMING,
+            "spring.jpa.hibernate.naming.implicit-strategy" to SpCoreHibernateSettings.IMPLICIT_NAMING,
             "spring.flyway.schemas" to "public,history",
             "db-scheduler.polling-strategy" to "lock_and_fetch",
             // The schema is the assembled META-INF/sp-core/schema.graphqls; the graphql/ fragments of the project and of the modules are its input, not a second schema.

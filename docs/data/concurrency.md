@@ -13,7 +13,7 @@ Optimistic versions are the default; everything else is chosen on purpose.
 ## Client mutations
 
 ```kotlin
-// file: sp-core-example/src/main/kotlin/ru/spliterash/core/example/data/ProductCases.kt
+// file: sp-core-example/src/main/kotlin/ru/spliterash/core/example/data/RenameProduct.kt
 @Component
 class RenameProduct(private val mutations: MutationTransaction, private val entityManager: EntityManager) {
     fun rename(id: UUID, expectedVersion: Int, title: String): Product = mutations.run {
@@ -31,7 +31,7 @@ handled the same way (see [audit](audit.md): `ConstraintViolationResolver`).
 ## Internal cases
 
 ```kotlin
-// file: sp-core-example/src/main/kotlin/ru/spliterash/core/example/data/ProductCases.kt
+// file: sp-core-example/src/main/kotlin/ru/spliterash/core/example/data/DiscountProduct.kt
 @Component
 class DiscountProduct(private val retry: ConflictRetry, private val entityManager: EntityManager) {
     fun discount(id: UUID, percent: Int) = retry.retryOnConflict(attempts = 3) {
@@ -49,7 +49,7 @@ roll back the caller's work.
 ## Pessimistic locks
 
 ```kotlin
-// file: sp-core-example/src/main/kotlin/ru/spliterash/core/example/data/ProductCases.kt
+// file: sp-core-example/src/main/kotlin/ru/spliterash/core/example/data/ReserveStock.kt
 @Component
 class ReserveStock(private val locks: RowLocks) {
     @Transactional(propagation = Propagation.MANDATORY)
@@ -68,7 +68,7 @@ class ReserveStock(private val locks: RowLocks) {
 ## Counters and upserts bypass the persistence context
 
 ```kotlin
-// file: sp-core-example/src/main/kotlin/ru/spliterash/core/example/data/ProductCases.kt
+// file: sp-core-example/src/main/kotlin/ru/spliterash/core/example/data/ClaimBonus.kt
 @Component
 class ClaimBonus(private val upserts: Upserts) {
     @Transactional(propagation = Propagation.MANDATORY)

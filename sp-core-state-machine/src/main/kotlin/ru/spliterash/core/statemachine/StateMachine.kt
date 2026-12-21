@@ -1,6 +1,5 @@
 package ru.spliterash.core.statemachine
 
-import jakarta.persistence.EntityManager
 import org.slf4j.LoggerFactory
 import org.springframework.core.ResolvableType
 import org.springframework.transaction.support.TransactionSynchronizationManager
@@ -8,34 +7,10 @@ import ru.spliterash.core.annotations.IllegalTransitionException
 import ru.spliterash.core.annotations.StateLock
 import ru.spliterash.core.annotations.StateMachineOptions
 import ru.spliterash.core.data.entity.BaseEntity
-import ru.spliterash.core.data.concurrency.RowLocks
-import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
-
-/** A misuse of a machine: an event outside a transaction, a table that is not valid. */
-class StateMachineConfigurationException(message: String) : IllegalStateException(message)
-
-/** What a timer run decided: forget the task, or run it again at [at] for the state entered at [enteredAt]. */
-internal sealed interface TimerOutcome {
-    data object Remove : TimerOutcome
-    data class Reschedule(val at: Instant, val data: StateTimeoutData) : TimerOutcome
-}
-
-/** The data of a timer task: which entry into which state it was set for. */
-data class StateTimeoutData(val state: String = "", val enteredAt: Instant = Instant.EPOCH)
-
-/** The services a machine needs; the registry gives them to every machine at startup. */
-class StateMachineRuntime(
-    val clock: Clock,
-    val entityManager: EntityManager,
-    val locks: RowLocks,
-    val timers: StateTimers?,
-    val log: TransitionLog?,
-    val metrics: StateMetrics,
-)
 
 /**
  * The lifecycle of an entity as a table of transitions. Declare it as a Spring component; `define()` must be a pure description
@@ -133,6 +108,12 @@ abstract class StateMachine<E, S : Enum<S>, V : StateEvent> where E : BaseEntity
     }
 
     internal fun fireAny(entity: E, event: StateEvent) {
+        val from = entity.state
+        attempt(entity, event)?.let { throw IllegalTransitionException(event.javaClass.simpleName, from.name, it) }
+    }
+
+    /** Executes the transition of [event]; when none fits, nothing is changed and the names of the conditions that said no are returned. */
+    private fun attempt(entity: E, event: StateEvent): List<String>? {
         requireTransaction()
         if (lock == StateLock.PESSIMISTIC_WRITE && runtime.entityManager.contains(entity)) {
             // The row must exist before it can be locked; the lock also checks that the version is still the current one.
@@ -151,10 +132,10 @@ abstract class StateMachine<E, S : Enum<S>, V : StateEvent> where E : BaseEntity
                 continue
             }
             execute(entity, event, t, from, ctx)
-            return
+            return null
         }
         runtime.metrics.illegal(name, event.javaClass.simpleName, from.name)
-        throw IllegalTransitionException(event.javaClass.simpleName, from.name, failed.toList())
+        return failed.toList()
     }
 
     private fun execute(entity: E, event: StateEvent, t: Transition<E, S>, from: S, ctx: Ctx<E, StateEvent>) {
@@ -214,10 +195,9 @@ abstract class StateMachine<E, S : Enum<S>, V : StateEvent> where E : BaseEntity
             runtime.metrics.timeout(name, state.name, "extended")
             return TimerOutcome.Reschedule(next, data)
         }
-        try {
-            fireAny(entity, StateTimeout(state))
-        } catch (e: IllegalTransitionException) {
-            log.warn("{}: the timer of {} for {} found no transition ({}), the task is dropped", name, state, id, e.message)
+        // An IllegalTransitionException of an action is a failure of the whole transition: it must roll back, not drop the timer.
+        attempt(entity, StateTimeout(state))?.let { refused ->
+            log.warn("{}: the timer of {} for {} found no transition (refused by {}), the task is dropped", name, state, id, refused)
             return skipped(data, "skipped")
         }
         runtime.metrics.timeout(name, state.name, "fired")

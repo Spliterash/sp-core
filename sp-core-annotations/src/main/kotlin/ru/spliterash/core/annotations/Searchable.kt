@@ -1,10 +1,13 @@
 package ru.spliterash.core.annotations
 
 /**
- * Includes an entity in the global `search`.
+ * Marks a `String` property of an `@Api` entity as searchable by trigram similarity in the global `search` query.
  *
- * @property fields String properties searched by trigram similarity; the first one is the title of a hit.
+ * The first `@Searchable` property in declaration order is used as `SearchHit.title`, unless one property sets
+ * [title] to `true`.
+ *
+ * @property title when `true`, this property is used as `SearchHit.title` regardless of declaration order.
  */
 @Retention(AnnotationRetention.BINARY)
-@Target(AnnotationTarget.CLASS)
-public annotation class Searchable(val fields: Array<String>)
+@Target(AnnotationTarget.PROPERTY)
+public annotation class Searchable(val title: Boolean = false)

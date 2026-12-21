@@ -7,7 +7,6 @@ grants:
     update: id == $currentAccountId
     relations:
       ownSettings: true
-      banRecords: true
     fields:
       mail:
         read: id == $currentAccountId
@@ -18,6 +17,7 @@ grants:
     create: account.id == $currentAccountId
     update: account.id == $currentAccountId
     delete: account.id == $currentAccountId
+    subscribe: account.id == $currentAccountId
     subscriptions:
       accountSettingChanged: true
   AccountBan:

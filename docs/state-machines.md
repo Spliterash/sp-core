@@ -44,7 +44,7 @@ is a Spring bean: `StateMachine<Entity, State, Event>`. The table is written onc
 
 - **API.** A mutation that fires an event (`@Action` calling `machine.fire`) has `IllegalTransition` (`event`, `from`, `failedGuards`) in its
   result union; the build finds it in the call graph. With a journal the entity gets the connection `transitions` (newest first;
-  `first`, `limit`, `offset` and `after`, no `filter` or `orderBy`) under the permission `<Entity>.relations.transitions` and the read grant of
+  `first`, `limit`, `offset` and `after`, no `filter` or `orderBy`) gated by the read grant of
   `StateTransition`. The state field carries `@stateMachine(name, initial, terminal)` in the schema.
 
 ## Diagrams

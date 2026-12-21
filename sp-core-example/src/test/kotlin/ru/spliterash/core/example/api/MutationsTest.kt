@@ -22,7 +22,7 @@ class MutationsTest : ApiTest() {
         return r.get("createRewardPack.id") as String
     }
 
-    private val deleteCategory = "mutation(\$id: ID!) { deleteProductCategory(id: \$id, expectedVersion: 0) { __typename ... on HasReferences { references { type field count ids } } } }"
+    private val deleteCategory = "mutation(\$id: ID!) { deleteProductCategory(input: { id: \$id, expectedVersion: 0 }) { __typename ... on HasReferences { references { type field count ids } } } }"
 
     @Test
     fun `a category with products reports who references it and is deleted once they are gone`() {
@@ -35,7 +35,7 @@ class MutationsTest : ApiTest() {
         assertThat(blocked.get("deleteProductCategory.references.0.field")).isEqualTo("category")
         assertThat(blocked.get("deleteProductCategory.references.0.count")).isEqualTo(1)
 
-        graphql.execute("mutation { deleteProduct(id: \"$product\", expectedVersion: 0) { __typename } }")
+        graphql.execute("mutation { deleteProduct(input: { id: \"$product\", expectedVersion: 0 }) { __typename } }")
         assertThat(graphql.execute(deleteCategory, mapOf("id" to category)).get("deleteProductCategory.__typename")).isEqualTo("Deleted")
     }
 
@@ -61,7 +61,7 @@ class MutationsTest : ApiTest() {
     fun `a pack referenced from another pack's json cannot be deleted`() {
         val inner = pack("inner")
         pack("outer", listOf(inner))
-        val r = graphql.execute("mutation { deleteRewardPack(id: \"$inner\", expectedVersion: 0) { __typename ... on HasReferences { references { type field count } } } }")
+        val r = graphql.execute("mutation { deleteRewardPack(input: { id: \"$inner\", expectedVersion: 0 }) { __typename ... on HasReferences { references { type field count } } } }")
         assertThat(r.get("deleteRewardPack.__typename")).isEqualTo("HasReferences")
         assertThat(r.get("deleteRewardPack.references.0.type")).isEqualTo("RewardPack")
         assertThat(r.get("deleteRewardPack.references.0.field")).isEqualTo("content")
@@ -94,23 +94,23 @@ class MutationsTest : ApiTest() {
     @Test
     fun `an entity action runs with the version check and its own rules`() {
         val p = product("sale", category("actions"))
-        val ok = graphql.execute("mutation { discountProduct(id: \"$p\", percent: 50, expectedVersion: 0) { __typename ... on Product { price version } } }")
+        val ok = graphql.execute("mutation { discountProduct(input: { id: \"$p\", percent: 50, expectedVersion: 0 }) { __typename ... on Product { price version } } }")
         assertThat(ok.get("discountProduct.__typename")).isEqualTo("Product")
         assertThat(ok.get("discountProduct.price")).isEqualTo(50)
         assertThat(ok.get("discountProduct.version")).isEqualTo(1)
 
-        val stale = graphql.execute("mutation { discountProduct(id: \"$p\", percent: 10, expectedVersion: 0) { __typename } }")
+        val stale = graphql.execute("mutation { discountProduct(input: { id: \"$p\", percent: 10, expectedVersion: 0 }) { __typename } }")
         assertThat(stale.get("discountProduct.__typename")).isEqualTo("VersionConflict")
-        val bad = graphql.execute("mutation { discountProduct(id: \"$p\", percent: 500) { __typename ... on ValidationFailed { violations { path } } } }")
+        val bad = graphql.execute("mutation { discountProduct(input: { id: \"$p\", percent: 500 }) { __typename ... on ValidationFailed { violations { path } } } }")
         assertThat(bad.get("discountProduct.__typename")).isEqualTo("ValidationFailed")
     }
 
     @Test
     fun `a global action reports its domain error`() {
         val wallet = graphql.execute("mutation { createWallet(input: { balance: 10 }) { ... on Wallet { id } } }").get("createWallet.id") as String
-        val poor = graphql.execute("mutation { chargeWallet(id: \"$wallet\", amount: 50) { __typename } }")
+        val poor = graphql.execute("mutation { chargeWallet(input: { id: \"$wallet\", amount: 50 }) { __typename } }")
         assertThat(poor.get("chargeWallet.__typename")).isEqualTo("NoMoney")
-        val ok = graphql.execute("mutation { chargeWallet(id: \"$wallet\", amount: 4) { __typename ... on Wallet { balance } } }")
+        val ok = graphql.execute("mutation { chargeWallet(input: { id: \"$wallet\", amount: 4 }) { __typename ... on Wallet { balance } } }")
         assertThat(ok.get("chargeWallet.balance")).isEqualTo(6)
     }
 
@@ -118,7 +118,7 @@ class MutationsTest : ApiTest() {
     fun `bulk update changes everything or nothing`() {
         val a = category("bulk-a", 1)
         val b = category("bulk-b", 1)
-        val update = "mutation(\$items: [BulkItemInput!]!) { bulkUpdateProductCategory(input: { position: 7 }, items: \$items) { __typename ... on ProductCategoryBulkUpdated { items { id position } } ... on BulkFailed { items { id error { __typename code } } } } }"
+        val update = "mutation(\$items: [BulkItemInput!]!) { bulkUpdateProductCategory(input: { items: \$items, patch: { position: 7 } }) { __typename ... on ProductCategoryBulkUpdated { items { id position } } ... on BulkFailed { items { id error { __typename code } } } } }"
 
         val failed = graphql.execute(update, mapOf("items" to listOf(mapOf("id" to a, "expectedVersion" to 0), mapOf("id" to b, "expectedVersion" to 5))))
         assertThat(failed.get("bulkUpdateProductCategory.__typename")).isEqualTo("BulkFailed")

@@ -1,5 +1,3 @@
-rootProject.name = "sp-core"
-
 pluginManagement {
     includeBuild("build-logic")
     includeBuild("sp-core-gradle-plugin")
@@ -8,6 +6,23 @@ pluginManagement {
         mavenCentral()
     }
 }
+
+plugins {
+    id("io.pfaulabs.kotachi") version "0.11.1"
+}
+
+kotachi {
+    profile = "slop"
+    exclude = listOf(":sp-core-example")
+    rules {
+        register("write-only-state") { enabled = true }
+        register("fake-implementation") { enabled = true }
+        register("single-impl-abstraction") { enabled = true }
+        register("long-file") { enabled = true }
+    }
+}
+
+rootProject.name = "sp-core"
 
 dependencyResolutionManagement {
     repositories { mavenCentral() }

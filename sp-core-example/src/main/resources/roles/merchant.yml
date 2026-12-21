@@ -5,5 +5,7 @@ grants:
     create: true
     update: true
     delete: true
+    queries:
+      highestPrice: true
     actions:
       discount: price >= 100

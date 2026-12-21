@@ -60,7 +60,7 @@ class ModulePluginFunctionalTest {
         """)
         val root = project.build("tasks", "--all").output
         val lib = project.build(":lib:tasks", "--all").output
-        for (task in listOf("spCoreAssembleSchema", "spCoreUpdateSchema", "spCoreVerifySchema")) {
+        for (task in listOf("spCoreAssembleSchema")) {
             assertTrue(task in root, "root must have $task")
             assertFalse(task in lib, "lib must not have $task")
         }

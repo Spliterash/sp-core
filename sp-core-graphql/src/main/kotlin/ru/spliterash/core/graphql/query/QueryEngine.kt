@@ -14,6 +14,7 @@ import ru.spliterash.core.data.read.ReadTransactions
 import ru.spliterash.core.graphql.ApiProperties
 import ru.spliterash.core.graphql.ApiRegistry
 import ru.spliterash.core.graphql.BadRequestException
+import ru.spliterash.core.graphql.InvalidCursorException
 import ru.spliterash.core.graphql.api.ApiDescriptor
 import ru.spliterash.core.graphql.api.ApiField
 import ru.spliterash.core.graphql.api.ApiKind
@@ -21,39 +22,6 @@ import ru.spliterash.core.graphql.Perms
 import ru.spliterash.core.security.policy.Access
 import ru.spliterash.core.security.policy.AccessPolicy
 import java.util.UUID
-
-/** The arguments of a connection field. */
-class PageArgs(
-    val filter: Map<String, Any?>?,
-    val orderBy: List<Map<String, Any?>>,
-    val first: Int?,
-    val after: String?,
-    val last: Int?,
-    val before: String?,
-    val offset: Int?,
-    val limit: Int?,
-) {
-    val hasCursor get() = after != null || before != null || offset != null
-
-    companion object {
-        @Suppress("UNCHECKED_CAST")
-        fun of(arguments: Map<String, Any?>) = PageArgs(
-            arguments["filter"] as Map<String, Any?>?, (arguments["orderBy"] as List<Map<String, Any?>>?).orEmpty(),
-            arguments["first"] as Int?, arguments["after"] as String?, arguments["last"] as Int?, arguments["before"] as String?,
-            arguments["offset"] as Int?, arguments["limit"] as Int?,
-        )
-    }
-}
-
-/** Which to-one references of the rows are read together with them (a join), found from the selection of the query. */
-class LoadPlan(val refs: Map<String, LoadPlan> = emptyMap()) {
-    companion object {
-        val NONE = LoadPlan()
-    }
-}
-
-/** One page of a connection: [items] in the order of the sorting, with the cursor of each. */
-class PageData<E>(val items: List<E>, val cursors: List<String?>, val hasNext: Boolean, val hasPrevious: Boolean)
 
 /**
  * Reads entities for the API: filters, sorting, keyset and offset pagination, and the batched windows of relations.
@@ -104,8 +72,8 @@ class QueryEngine(
     }
 
     /** The condition of the caller's `read` on [d], to be added to a query on its [root]; null when everything is readable. */
-    private fun readPredicate(d: ApiDescriptor<*>, root: From<*, *>, cb: HibernateCriteriaBuilder, joins: Joins): Predicate? =
-        policy.predicate(Perms.read(d.name), root, cb) { path -> joins.at(path) }
+    private fun readPredicate(d: ApiDescriptor<*>, root: From<*, *>, cb: HibernateCriteriaBuilder, query: jakarta.persistence.criteria.AbstractQuery<*>, joins: Joins): Predicate? =
+        policy.predicate(Perms.read(d.name), root, cb, query) { path -> joins.at(path) }
 
     /** The value of the sort key of [entity], as stored in the cursor. */
     @Suppress("UNCHECKED_CAST")
@@ -170,7 +138,7 @@ class QueryEngine(
     }
 
     /** `has<Name>Meta`: whether the holder has the meta, as one `IN` condition of the list query. */
-    private fun metaFilter(d: ApiDescriptor<*>, key: String, value: Any?, joins: Joins, path: List<String>): Predicate? {
+    private fun metaFilter(d: ApiDescriptor<*>, key: String, value: Any, joins: Joins, path: List<String>): Predicate? {
         val meta = registry().manifest.entities.firstOrNull { it.meta?.holder == d.name && "has" + it.meta.field.replaceFirstChar { c -> c.uppercase() } == key } ?: return null
         val cb = builder
         val type = registry().entity(meta.name).entityClass
@@ -192,7 +160,7 @@ class QueryEngine(
             if (value == null) continue
             val op = operations[name] ?: throw BadRequestException("Unknown filter operation $name")
             val type = path.javaType
-            out += op.predicate(cb, path, op.convert(value, type))
+            out += op.predicate(cb, path, op.converted(value, type))
         }
         return out
     }
@@ -238,7 +206,7 @@ class QueryEngine(
         val where = ArrayList<Predicate>()
         base?.invoke(root, cb)?.let { where += it }
         args.filter?.let { predicate(d, it, joins) }?.let { where += it }
-        readPredicate(d, root, cb, joins)?.let { where += it }
+        readPredicate(d, root, cb, query, joins)?.let { where += it }
         val exprs = keys.map { keyExpression(joins, it) }
         val backward = !w.forward
         val cursor = if (w.forward) w.after else w.before
@@ -267,7 +235,7 @@ class QueryEngine(
         val where = ArrayList<Predicate>()
         base?.invoke(root, cb)?.let { where += it }
         args.filter?.let { predicate(d, it, joins) }?.let { where += it }
-        readPredicate(d, root, cb, joins)?.let { where += it }
+        readPredicate(d, root, cb, query, joins)?.let { where += it }
         query.select(cb.count(root)).where(*where.toTypedArray())
         entityManager.createQuery(query).singleResult
     }
@@ -290,7 +258,11 @@ class QueryEngine(
 
     private fun cursorPredicate(keys: List<OrderKey>, exprs: List<Expression<*>>, raw: List<String?>, before: Boolean): Predicate {
         val cb = builder
-        val values = exprs.mapIndexed { i, e -> Values.convert(raw[i], e.javaType) }
+        val values = try {
+            exprs.mapIndexed { i, e -> Values.convert(raw[i], e.javaType) }
+        } catch (_: RuntimeException) {
+            throw InvalidCursorException("The cursor is damaged")
+        }
         val alternatives = ArrayList<Predicate>()
         for (i in keys.indices) {
             val ands = ArrayList<Predicate>()
@@ -330,13 +302,14 @@ class QueryEngine(
         val innerWhere = ArrayList<Predicate>()
         innerWhere += parentId.`in`(parentIds)
         args.filter?.let { predicate(d, it, innerJoins) }?.let { innerWhere += it }
-        readPredicate(d, innerRoot, cb, innerJoins)?.let { innerWhere += it }
+        readPredicate(d, innerRoot, cb, inner, innerJoins)?.let { innerWhere += it }
         inner.where(*innerWhere.toTypedArray())
 
         val outer = cb.createTupleQuery()
         val numbered: JpaRoot<jakarta.persistence.Tuple> = outer.from(outer.with(inner))
         val entity = outer.from(d.entityClass)
-        Joins(entity, fetch = true).plan(plan)
+        // The cursors read the sort keys from the loaded rows, so the references they go through are fetched too.
+        Joins(entity, fetch = true).apply { plan(plan) }.also { joins -> keys.forEach { joins.at(it.chain.dropLast(1)) } }
         outer.multiselect(entity, entity.get<Any>(parentAttribute).get<UUID>(BaseEntity::id.name))
         outer.where(cb.equal(entity.get<UUID>(BaseEntity::id.name), numbered.get<UUID>("row_id")), cb.le(numbered.get<Long>("row_number"), (size + 1).toLong()))
         outer.orderBy(cb.asc(numbered.get<UUID>("parent_id")), cb.asc(numbered.get<Long>("row_number")))
@@ -358,7 +331,7 @@ class QueryEngine(
         val where = ArrayList<Predicate>()
         where += parentId.`in`(parentIds)
         args.filter?.let { predicate(d, it, joins) }?.let { where += it }
-        readPredicate(d, root, cb, joins)?.let { where += it }
+        readPredicate(d, root, cb, query, joins)?.let { where += it }
         query.multiselect(parentId, cb.count(root)).where(*where.toTypedArray()).groupBy(parentId)
         parentIds.associateWith { 0L } + entityManager.createQuery(query).resultList.associate { it.get(0, UUID::class.java) to (it.get(1) as Number).toLong() }
     }
@@ -370,7 +343,7 @@ class QueryEngine(
         val cb = builder
         val query = cb.createQuery(d.entityClass)
         val root = query.from(d.entityClass)
-        val where = listOfNotNull(root.get<UUID>(BaseEntity::id.name).`in`(ids), readPredicate(d, root, cb, Joins(root, fetch = false)))
+        val where = listOfNotNull(root.get<UUID>(BaseEntity::id.name).`in`(ids), readPredicate(d, root, cb, query, Joins(root, fetch = false)))
         query.select(root).where(*where.toTypedArray())
         entityManager.createQuery(query).resultList.associateBy { (it as BaseEntity).id }
     }
@@ -379,5 +352,35 @@ class QueryEngine(
     fun <E : Any> byId(d: ApiDescriptor<E>, id: UUID): E? = reads.readOnly {
         policy.requireGrant(Perms.read(d.name))
         if (policy.grant(Perms.read(d.name)) == Access.Unconditional) entityManager.find(d.entityClass, id) else byIds(d, listOf(id))[id]
+    }
+
+    /** [filter] for one loaded entity: what a subscription checks every change with. */
+    internal fun matcher(d: ApiDescriptor<*>, filter: Map<String, Any?>): EntityMatcher {
+        validateFilter(d, filter)
+        return MatcherCompiler(registry(), operations) { owner, field -> entityManager.metamodel.entity(owner.entityClass).getAttribute(field).javaType }.compile(d, filter)
+    }
+
+    /** Checks field names, reachability and restricted-field rights of [filter] without hitting the database. */
+    @Suppress("UNCHECKED_CAST")
+    private fun validateFilter(d: ApiDescriptor<*>, filter: Map<String, Any?>, crossed: Boolean = false) {
+        for ((key, value) in filter) {
+            if (value == null) continue
+            when (key) {
+                "and", "or" -> (value as List<Map<String, Any?>>).forEach { validateFilter(d, it, crossed) }
+                "not" -> validateFilter(d, value as Map<String, Any?>, crossed)
+                else -> {
+                    val isMeta = registry().manifest.entities.any {
+                        it.meta?.holder == d.name && "has" + it.meta.field.replaceFirstChar { c -> c.uppercase() } == key
+                    }
+                    if (isMeta) continue
+                    val field = d.fields.firstOrNull { it.name == key } ?: throw BadRequestException("Unknown filter field $key")
+                    if (field.kind == ApiKind.ENTITY) {
+                        validateFilter(registry().entity(field.typeName), value as Map<String, Any?>, crossed = true)
+                    } else {
+                        requireReachable(d, field, crossed)
+                    }
+                }
+            }
+        }
     }
 }

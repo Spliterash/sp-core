@@ -6,11 +6,10 @@ filter and order inputs, the connection, the queries and the mutations — is ge
 
 ```kotlin
 @Entity
-@Table(uniqueConstraints = [UniqueConstraint(name = "uq_product_category_name", columnNames = ["name"])])
+@Table(uniqueConstraints = [UniqueConstraint(columnNames = ["name"])])
 @Api(mutations = [ApiMutation.CREATE, ApiMutation.UPDATE, ApiMutation.DELETE], bulk = true)
-@Searchable(fields = ["name"])
 class ProductCategory : BaseEntity() {
-    @Input lateinit var name: String
+    @Input @Searchable lateinit var name: String
     @Input var position: Int = 0
 }
 ```
@@ -25,11 +24,23 @@ class ProductCategory : BaseEntity() {
 | `@Connection("products")` | on a `@ManyToOne`: the parent gets a `products` connection and `Query` a copy with the parent id |
 | `@Action` | a function of `EntityActions<X>` or `GlobalActions` becomes a mutation, see [mutations](mutations.md) |
 | `@EntityReference(Target::class, acyclic)` | an id inside a JSON column that points to an entity, see [validation](validation.md) |
-| `@Searchable(fields)` | the entity takes part in the global `search`, see [admin operations](admin-operations.md) |
+| `@Searchable(title)` | on a `String` property: includes the entity in the global `search` (first property or `title = true` is `SearchHit.title`), see [admin operations](admin-operations.md) |
 | `@ExhaustiveHandler(H::class)` | the sealed hierarchy must have a handler for every subtype; a missing or duplicate one fails KSP with the subtype name |
 
-Foreign keys must be named (`@JoinColumn(foreignKey = ForeignKey(name = "fk_catalog_product_category"))`) and unique
-constraints must be named: the name is what lets a database violation be translated to a field (see [validation](validation.md)).
+## Constraint names
+
+Nothing is named by hand: the constraint name is what lets a database violation be translated to a field (see
+[validation](validation.md)), and the KSP catalog and the database get the same name from the same rule (`ConstraintNames`).
+
+| Declaration | Name in the database and in the catalog |
+| --- | --- |
+| `@ManyToOne` / `@OneToOne` (`category`) | `fk_<table>_<column>`, `fk_catalog_product_category_id` (the `SpCoreImplicitNamingStrategy` of Hibernate) |
+| plain `@Index(columnList = "label")` | `idx_<table>_<columns>`, `idx_parcel_label` (the same strategy) |
+| `@Column(unique = true)`, `@JoinColumn(unique = true)`, `@UniqueConstraint`, unique `@Index` without a name | `<table>_<columns>_key`, `parcel_region_code_key`: Hibernate 7 leaves them unnamed and PostgreSQL names them |
+
+A name over 63 bytes is cut to 54 characters, `_` and 8 hex digits of the SHA-256 of the whole name; `ConstraintNames.inlineUnique`
+repeats the shortening of PostgreSQL for the `_key` names. A `name` given by hand still wins (`ForeignKey(name = …)`, `UniqueConstraint(name = …)`).
+Only what the model cannot express (static SQL, `@Check`) is declared with `@DbConstraint`.
 
 ## What is generated
 
@@ -39,7 +50,7 @@ For `ProductCategory` the processor writes, per module, into `build/generated/ks
 * `ProductCategoryInputs` — the decoder of the GraphQL arguments (absent field, explicit `null`, wrong shape are told apart with a
   path) and the mapper that applies the input to the entity; references are `getReference` proxies;
 * `ProductCategorySnapshot` — the input properties before a change, given to hooks;
-* `ProductCategory_` — typed paths for rules and queries (a path of the wrong type does not compile);
+* `ProductCategoryPaths` — typed paths for rules and queries (a path of the wrong type does not compile);
 * `ProductCategoryCrudMutations` — the mutation entry points the call-graph analysis starts from;
 * `META-INF/sp-core/index/<module>.json` — the machine-readable model (format 2) that the Gradle plugin reads.
 
@@ -50,6 +61,10 @@ KDoc and comments never influence the output; `docString` is not read anywhere.
 A sealed class stored in a JSON column is exposed as a GraphQL union on output and as a `@oneOf` input. The discriminator is
 `@type`; `@ApiName` renames a subtype. A new subtype needs no registration. With `@ExhaustiveHandler` the processor also generates
 a dispatcher, so a handler cannot be forgotten (`ProductContent.kt` in the example).
+
+The variants of a sealed class must share its package. An interface annotated `@ApiPolymorphic` has no such rule: every class of the module
+annotated `@ApiVariant("key")` that implements it is a variant, wherever it is declared, and the key is its `@oneOf` field. An interface without
+variants, a blank key or two variants with one key fail KSP with the names.
 
 ## Not in this version
 
