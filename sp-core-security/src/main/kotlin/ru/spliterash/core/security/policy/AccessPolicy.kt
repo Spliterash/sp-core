@@ -59,12 +59,12 @@ interface AccessPolicy {
     /** Whether a conditional [permission] can be decided on an entity without loading other rows: every path is a field of the entity or the id of a reference. */
     fun evaluableWithoutLoading(permission: Permission): Boolean
 
-    /** The path every row allowed by [permission] holds the caller's own id at (`account.id`), or null when the condition does not require one. */
-    fun ownerPath(permission: Permission): List<String>?
+    /** Whether [permission] holds for every row the [facts] describe: a list is given whole or refused, never cut to what the caller may see. */
+    fun covers(permission: Permission, facts: RowFacts): Boolean
 
     /** The same policy for another caller (a subscription decides for the one who subscribed, on any thread). */
     fun forPrincipal(principal: SecurityPrincipal): AccessPolicy
 
     /** An exception for a refusal of [permission] to the current caller. */
-    fun denied(permission: Permission): PermissionDeniedException = PermissionDeniedException(permission, principal().anonymous)
+    fun denied(permission: Permission, reason: String? = null): PermissionDeniedException = PermissionDeniedException(permission, principal().anonymous, reason)
 }

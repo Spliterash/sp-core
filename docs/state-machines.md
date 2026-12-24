@@ -59,7 +59,8 @@ and fails, naming the machine, when a committed diagram differs from its machine
 When it comes due the machine checks that the entity is still in that entry of that state and fires `StateTimeout` through the table.
 `restartOn` moves the deadline when the listed events arrive (also when they are ignored). After downtime `graceAfterDowntime` gives the
 entity a fresh period instead of firing at once when the deadline is more than `maxLateness` in the past. A failing timer is retried
-with exponential backoff; a timer that finds no transition is dropped with a warning.
+with exponential backoff; a timer that finds no transition is dropped with a warning. A running task ends under the lock of the entity's row, so a
+timer that another transaction sets at that moment is not lost.
 
 ## Checks at startup
 

@@ -3,6 +3,28 @@
 For every entity: `x(id)` (null when absent), `xs(filter, orderBy, first/after, last/before, limit/offset)` returning a
 connection `{ edges { cursor node } nodes pageInfo totalCount }`, and the `@Connection` fields of its parents.
 
+## A list is whole or refused
+
+A list never leaves records out because of the rights of the caller: it holds everything its filter selects, or it is an error. When
+`read` has a condition, the condition must follow from the filter or, in a connection, from the parent; otherwise the answer is
+`FORBIDDEN` and names the fields to narrow by.
+
+```graphql
+# read: account.id == $currentAccountId and active == true
+{ accountBans { nodes { reason } } }                                                                       # FORBIDDEN
+{ accountBans(filter: { account: { id: { eq: "<own id>" } }, active: { eq: true } }) { nodes { reason } } }  # whole
+{ accountBanRecords(filter: { active: { eq: true } }) { nodes { reason } } }                               # whole, the own account
+```
+
+`eq`, `in` and `isNull: true` count, at the top of the filter or inside `and`; `or`, `not` and ranges do not. The same holds for
+`totalCount`, the connections of a parent, their history and subscriptions.
+
+## The connection of a parent in `Query`
+
+`@Connection("ownSettings")` on `AccountSetting.account` gives `account.ownSettings` and its copy `accountOwnSettings(accountId, filter, …)`.
+When the parent is the entity of the caller, `@Api(principal = true)` (one per application), the id may be left out: `accountOwnSettings`
+is then the list of the caller, and `UNAUTHORIZED` for an anonymous one.
+
 ## Filters
 
 ```graphql
@@ -29,7 +51,7 @@ enums order by declaration; the id is always the last key, so the order is total
 Relation windows (a connection of a parent inside a list) accept the same arguments; a cursor with several parents is a
 `BAD_REQUEST`. Results of `search` ordered by relevance support `limit/offset` only.
 
-Examples: `QueryTest`, `SearchTest`.
+Examples: `QueryTest`, `SearchTest`, `SecurityTest`.
 
 ## Custom filter operations
 

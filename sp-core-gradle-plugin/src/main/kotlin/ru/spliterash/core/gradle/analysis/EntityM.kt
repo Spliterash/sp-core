@@ -17,4 +17,5 @@ internal class EntityM(
     val templated: TemplatedM? = null,
     val extras: List<ExtraM> = emptyList(),
     val subscribe: Boolean = false,
+    val principal: Boolean = false,
 )

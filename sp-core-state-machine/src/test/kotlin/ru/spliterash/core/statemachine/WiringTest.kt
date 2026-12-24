@@ -22,6 +22,6 @@ class WiringTest {
         val machine = context.getBean(OrderMachine::class.java)
         assertThat(registry.byName["OrderMachine"]).isSameAs(machine)
         assertThat(machine.javaClass.name).describedAs("class").isEqualTo(OrderMachine::class.java.name)
-        assertThat(registry.byName.keys).describedAs("machines " + context.getBeansOfType(StateMachine::class.java).keys).containsExactlyInAnyOrder("OrderMachine", "ArenaMachine")
+        assertThat(registry.byName.keys).describedAs("machines " + context.getBeansOfType(StateMachine::class.java).keys).containsExactlyInAnyOrder("OrderMachine", "ArenaMachine", "DoorMachine")
     }
 }

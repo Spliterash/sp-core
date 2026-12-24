@@ -19,7 +19,7 @@ internal object ModelJson {
         "entities" to m.entities.map { e ->
             linkedMapOf<String, Any?>(
                 "name" to e.name, "class" to e.fqn, "plural" to e.plural, "table" to e.table,
-                "mutations" to e.mutations, "bulk" to e.bulk, "searchable" to e.searchable, "referenced" to e.referenced, "audited" to e.audited, "subscribe" to e.subscribe,
+                "mutations" to e.mutations, "bulk" to e.bulk, "searchable" to e.searchable, "referenced" to e.referenced, "audited" to e.audited, "subscribe" to e.subscribe, "principal" to e.principal,
                 "template" to e.template?.let { linkedMapOf("kind" to it.kind, "name" to it.name) },
                 "templated" to e.templated?.let { linkedMapOf("link" to it.link, "templates" to it.templates) },
                 "meta" to e.meta?.let { linkedMapOf("holder" to it.holder, "holderClass" to it.holderFqn, "field" to it.field, "mutations" to it.mutations, "restricted" to it.restricted) },

@@ -24,4 +24,5 @@ data class EntityModel(
     val template: TemplateEntityModel? = null,
     val templated: TemplatedModel? = null,
     val subscribe: Boolean = false,
+    val principal: Boolean = false,
 )

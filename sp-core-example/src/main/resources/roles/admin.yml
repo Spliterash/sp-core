@@ -162,6 +162,7 @@ grants:
     read: true
     update: true
 global:
+  rollbackChangeGroup: true
   customQuery: true
   reloadPersistedQueries: true
   scheduleOperation: true

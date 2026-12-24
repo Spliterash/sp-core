@@ -21,13 +21,13 @@ class ReferenceGroups(
 ) {
     private val builder get() = entityManager.criteriaBuilder as HibernateCriteriaBuilder
 
-    /** One group per (type, field) that has at least one reference to [id]; [jsonOnly] skips foreign keys. */
-    fun find(typeName: String, id: UUID, jsonOnly: Boolean = false, idLimit: Int = ID_LIMIT): List<ReferenceGroup> =
+    /** One group per (type, field) that has at least one reference to [id]; [jsonOnly] skips foreign keys. The count is of all of them, the ids are the page from [offset]. */
+    fun find(typeName: String, id: UUID, jsonOnly: Boolean = false, offset: Int = 0, limit: Int = ID_LIMIT): List<ReferenceGroup> =
         registry().manifest.references.filter { it.target == typeName && (!jsonOnly || it.kind == "JSON") }.mapNotNull { ref ->
             val type = ownerClass(ref.owner) ?: return@mapNotNull null
             val unconditional = policy.isUnconditional(Perms.read(ref.owner))
             val count = count(type, ref, id)
-            if (count == 0L) null else ReferenceGroup(ref.owner, ref.field, count.toInt(), if (unconditional) ids(type, ref, id, idLimit) else null)
+            if (count == 0L) null else ReferenceGroup(ref.owner, ref.field, count.toInt(), if (unconditional) ids(type, ref, id, offset, limit) else null)
         }
 
     private fun ownerClass(name: String): Class<*>? =
@@ -41,12 +41,12 @@ class ReferenceGroups(
         return entityManager.createQuery(q).singleResult
     }
 
-    private fun ids(type: Class<*>, ref: ManifestReference, id: UUID, limit: Int): List<UUID> {
+    private fun ids(type: Class<*>, ref: ManifestReference, id: UUID, offset: Int, limit: Int): List<UUID> {
         val cb = builder
         val q = cb.createQuery(UUID::class.java)
         val root = q.from(type)
         q.select(root.get<UUID>(BaseEntity::id.name)).where(match(cb, root, ref, id)).orderBy(cb.asc(root.get<UUID>(BaseEntity::id.name)))
-        return entityManager.createQuery(q).setMaxResults(limit).resultList
+        return entityManager.createQuery(q).setFirstResult(offset).setMaxResults(limit).resultList
     }
 
     private fun match(cb: HibernateCriteriaBuilder, root: jakarta.persistence.criteria.Root<*>, ref: ManifestReference, id: UUID) = when (ref.kind) {

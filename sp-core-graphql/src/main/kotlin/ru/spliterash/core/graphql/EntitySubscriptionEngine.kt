@@ -22,9 +22,10 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * The `on<Entity>(filter, kinds)` subscriptions of the entities marked `@Api(subscribe = true)`.
  *
- * A committed change is loaded once per instance, whatever the number of subscribers. The ids a subscriber is limited to, by its
- * `filter` or by the condition of its role (`account.id == $currentAccountId`), route the change to those it can concern; only for
- * them the filter and the rights are evaluated, in memory. A deleted entity is judged by its last state in the same way.
+ * A subscription delivers every change its `filter` selects, or is refused when the caller may not see all of them, like a list.
+ *
+ * A committed change is loaded once per instance, whatever the number of subscribers. The ids a `filter` is limited to route the
+ * change to those it can concern; only for them the filter and the rights (they can end with time) are evaluated, in memory. A deleted entity is judged by its last state in the same way.
  */
 class EntitySubscriptionEngine(
     private val policy: AccessPolicy,
@@ -42,11 +43,11 @@ class EntitySubscriptionEngine(
     /** Starts the publication of the changes of an entity. */
     internal fun register(descriptor: ApiDescriptor<Any>) = sources().register(entityName(descriptor))
 
-    /** The generated subscription: needs `subscribe` and `read`, whose conditions select the changes. */
+    /** The generated subscription: needs `subscribe` and `read` for everything the filter selects. */
     fun subscribe(descriptor: ApiDescriptor<Any>, filter: Map<String, Any?>?, kinds: List<String>?): Flux<EntityEventValue> =
         open(Perms.subscribe(descriptor.name), descriptor, filter, kinds?.map(ChangeKind::valueOf)?.toSet() ?: ALL)
 
-    /** For a handler of an `@ApiSubscription`: the created and changed entities of [type] the caller may read; [permission] is needed to open it. */
+    /** For a handler of an `@ApiSubscription`: the created and changed entities of [type] the [filter] selects; the caller needs [permission] and `read` for all of them. */
     @Suppress("UNCHECKED_CAST")
     fun <E : Any> changes(permission: EntityPermission<E>, type: Class<E>, filter: Map<String, Any?>? = null): Flux<E> =
         open(permission, registry().entityByClass.getValue(type) as ApiDescriptor<Any>, filter, setOf(ChangeKind.CREATED, ChangeKind.UPDATED)).map { it.entity as E }
@@ -56,11 +57,10 @@ class EntitySubscriptionEngine(
         val name = descriptor.name
         check(registry().manifest.entity(name)?.subscribe == true) { "$name has no subscriptions: mark it @Api(subscribe = true)" }
         val rights = listOf(permission as EntityPermission<Any>, Perms.read(name))
-        rights.forEach(policy::requireGrant)
+        rights.forEach { engine.requireComplete(it, descriptor, filter) }
         val matcher = filter?.takeIf { it.isNotEmpty() }?.let { engine.matcher(descriptor, it) }
         val caller = policy.forPrincipal(policy.principal())
-        val own = caller.principal().accountId?.let { id -> rights.firstNotNullOfOrNull(caller::ownerPath)?.let { it to setOf(id) } }
-        val route = own ?: matcher?.ids?.entries?.firstOrNull()?.toPair()
+        val route = matcher?.ids?.entries?.firstOrNull()?.toPair()
         val unrestricted = matcher == null && rights.all(caller::isUnconditional)
         return Flux.defer {
             val subscriber = EntitySubscriber(name, kinds, route?.first, route?.second.orEmpty(), unrestricted, subscriberBuffer) { entity ->

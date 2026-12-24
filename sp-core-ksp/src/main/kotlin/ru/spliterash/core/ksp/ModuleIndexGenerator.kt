@@ -80,6 +80,7 @@ class ModuleIndexGenerator(
             if ("CREATE" in e.mutations) ops += op("create" + e.name, crud, "create")
             if ("UPDATE" in e.mutations) ops += op("update" + e.name, crud, "update")
             if ("DELETE" in e.mutations) ops += op("delete" + e.name, crud, "delete")
+            if ("RESTORE" in e.mutations) ops += op("restore" + e.name, crud, "restore")
             if (e.bulk) ops += op("bulkUpdate" + e.name, crud, "bulkUpdate")
             if (e.meta?.mutations == true) {
                 file(e.fqn, "MetaMutations", MetaGenerator.mutations(e))

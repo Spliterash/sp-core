@@ -57,9 +57,10 @@ generates `onAccountSetting(filter: AccountSettingFilter, kinds: [ChangeKind!])`
 
 * **The filter is the one of the list query**, with the same meaning, evaluated in memory. What only the database can answer
   (`search`, the order of strings, `has<Meta>`) is `BAD_REQUEST` when the subscription is opened.
-* **Rights select the changes.** The caller needs `subscribe` and `read`; with `read: account.id == $currentAccountId` a player who
-  opens `onAccountSetting` without a filter gets the changes of their own settings and nothing else.
-* **A change is loaded once per instance**, not once per subscriber. An id that the filter or the role fixes (`account.id`, `id`)
+* **A subscription is whole or refused**, as a [list](../api/querying.md) is: the caller needs `subscribe` and `read`, and a condition of either
+  must follow from the filter. With `read: account.id == $currentAccountId` the subscription `onAccountSetting` without a filter is `FORBIDDEN`.
+* Every connection has one: `onAccountOwnSettings(accountId, filter, kinds)`. For the entity of the caller the id may be left out.
+* **A change is loaded once per instance**, not once per subscriber. An id that the filter fixes (`account.id`, `id`)
   is an index: the change goes only to the subscribers of that id, the others are not even evaluated.
 * A deletion is judged by the last state, so it reaches those who could see the entity.
 * A change that takes an entity *out of* the filter is not reported: the subscriber sees the entities that match.

@@ -147,4 +147,11 @@ class ApiRulesTest {
         val run = runKsp(source)
         assertEquals(ExitCode.OK, run.result.exitCode, run.result.messages)
     }
+
+    @Test
+    fun `RESTORE needs a history and something to restore`() {
+        fun thing(audited: String, mutations: String) = entity("").replace("@Api(mutations = [ApiMutation.CREATE])", "$audited @Api(mutations = [$mutations])")
+        fails(thing("", "ApiMutation.UPDATE, ApiMutation.RESTORE"), "Thing", "@Audited")
+        fails(thing("@org.hibernate.envers.Audited", "ApiMutation.RESTORE"), "Thing", "UPDATE or CREATE")
+    }
 }

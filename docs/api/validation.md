@@ -31,7 +31,9 @@ data class PackContent(@EntityReference(RewardPack::class, acyclic = true) val p
 * on write every referenced record must exist (`reference.notFound` with the JSON path) and is locked `FOR SHARE` until commit,
   so a concurrent delete of the target waits;
 * on delete of the target a `jsonExists` query finds the owners and answers `HasReferences` with the owner type and the JSON field;
-* `acyclic = true` forbids a path that leads back to the owner (`reference.cycle`).
+* `acyclic = true` forbids a path that leads back to the owner (`reference.cycle`);
+* a JSON type may contain itself (a tree of conditions): the ids are checked and found at any depth;
+* a `UUID` in the JSON of an `@Input` property without `@EntityReference` fails the build.
 
 Examples: `MutationsTest`, `ConstraintsTest`.
 
@@ -39,4 +41,4 @@ Examples: `MutationsTest`, `ConstraintsTest`.
 
 - `ConstraintCatalogVerifier.problems()` compares the manifest with `pg_constraint`/`pg_index` and lists database constraints the catalog does not know and catalog entries the database lacks; call it from an integration test. A violated constraint that is not in the catalog is logged at ERROR and is `INTERNAL_ERROR`.
 - A violation names every field the constraint covers; `23514` has the code `check.<name>`, an exclusion `exclusion`.
-- `whereUsed(type: EntityType!, id: ID!)` lists the foreign keys and JSON references to a record. It needs the read right on the target; `ids` are given only for owner types readable without a condition.
+- `whereUsed(type: EntityType!, id: ID!, offset: Int, limit: Int)` lists the foreign keys and JSON references to a record: `count` is of all of them, `ids` are the page (50 by default). It needs the read right on the target; `ids` are given only for owner types readable without a condition.

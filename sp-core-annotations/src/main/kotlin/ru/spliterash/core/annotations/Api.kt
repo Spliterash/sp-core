@@ -8,6 +8,7 @@ package ru.spliterash.core.annotations
  * @property mutations the CRUD mutations to generate; none by default (read-only entity).
  * @property bulk also generate `bulkUpdateX` (needs [ApiMutation.UPDATE]).
  * @property subscribe also generate the subscription `onX(filter, kinds)`: every committed change of the entity is then published.
+ * @property principal the record of the caller: its id is `$currentAccountId`, and `accountOrders` without `accountId` is the caller's own. One entity at most.
  */
 @Retention(AnnotationRetention.BINARY)
 @Target(AnnotationTarget.CLASS)
@@ -17,4 +18,5 @@ public annotation class Api(
     val mutations: Array<ApiMutation> = [],
     val bulk: Boolean = false,
     val subscribe: Boolean = false,
+    val principal: Boolean = false,
 )

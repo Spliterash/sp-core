@@ -155,7 +155,7 @@ abstract class StateMachine<E, S : Enum<S>, V : StateEvent> where E : BaseEntity
         entity.stateDeadline = timer?.let { at.plus(it.after) }
         if (timer != null) {
             val timers = runtime.timers ?: throw StateMachineConfigurationException("$name has a timer, but there is no db-scheduler")
-            timers.enter(name, entity.id, to.name, at, entity.stateDeadline!!)
+            timers.enter(name, entity.id, to.name, at, entity.stateDeadline!!) { runtime.entityManager.lock(entity, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE) }
         }
         t.action?.invoke(ctx)
         if (logged) runtime.log?.write(name, entity.id, event.javaClass.simpleName, from.name, to.name, t.guards.map { it.name })
@@ -169,46 +169,46 @@ abstract class StateMachine<E, S : Enum<S>, V : StateEvent> where E : BaseEntity
         runtime.entityManager.flush()
     }
 
-    /** One run of the timer task, in its own transaction. */
-    internal fun onTimer(id: UUID, data: StateTimeoutData): TimerOutcome {
-        val entity = load(id) ?: return skipped(data, "gone")
-        val def = definition
-        val state = entity.state
-        val current = entity.stateDeadline
-        if (state.name != data.state || entity.stateEnteredAt != data.enteredAt) {
-            // The entity left the state this task was set for; when it is in another timed state, that deadline is now this task's.
+    /** One run of the timer task, in its own transaction. Returns [data] when its timer is to be dropped although the entity is still in that state. */
+    internal fun onTimer(id: UUID, data: StateTimeoutData): StateTimeoutData? {
+        val entity = load(id)
+        val state = entity?.state
+        val deadline = entity?.stateDeadline
+        val timer = state?.let { definition.timers[it] }
+        if (deadline == null || timer == null || dataOf(entity) != data) {
+            // Gone, or in another state than the task was set for: [nextTimer] takes over whatever timer that state has.
             runtime.metrics.timeout(name, data.state, "skipped")
-            return if (current != null && def.timers[state] != null) TimerOutcome.Reschedule(current, StateTimeoutData(state.name, entity.stateEnteredAt)) else TimerOutcome.Remove
+            return null
         }
-        val deadline = current ?: return skipped(data, "stale")
-        val timer = def.timers[state] ?: return skipped(data, "stale")
         val now = now()
-        if (deadline.isAfter(now)) {
-            runtime.metrics.timeout(name, state.name, "extended")
-            return TimerOutcome.Reschedule(deadline, data)
-        }
-        val grace = timer.graceAfterDowntime
-        if (grace != null && Duration.between(deadline, now) > timer.maxLateness) {
-            val next = now.plus(grace)
-            entity.stateDeadline = next
+        val grace = timer.graceAfterDowntime?.takeIf { Duration.between(deadline, now) > timer.maxLateness }
+        if (deadline.isAfter(now) || grace != null) {
+            grace?.let { entity.stateDeadline = now.plus(it) }
             runtime.entityManager.flush()
             runtime.metrics.timeout(name, state.name, "extended")
-            return TimerOutcome.Reschedule(next, data)
+            return null
         }
         // An IllegalTransitionException of an action is a failure of the whole transition: it must roll back, not drop the timer.
         attempt(entity, StateTimeout(state))?.let { refused ->
             log.warn("{}: the timer of {} for {} found no transition (refused by {}), the task is dropped", name, state, id, refused)
-            return skipped(data, "skipped")
+            runtime.metrics.timeout(name, state.name, "skipped")
+            return data
         }
         runtime.metrics.timeout(name, state.name, "fired")
-        val next = entity.stateDeadline
-        return if (next != null) TimerOutcome.Reschedule(next, StateTimeoutData(entity.state.name, entity.stateEnteredAt)) else TimerOutcome.Remove
+        return null
     }
 
-    private fun skipped(data: StateTimeoutData, why: String): TimerOutcome {
-        runtime.metrics.timeout(name, data.state, "skipped")
-        return TimerOutcome.Remove
+    /**
+     * The timer the entity has now, read under the lock of its row, so that a transition running at the same time either is seen here or
+     * finds the task finished; null when there is none or it is the one that was [dropped].
+     */
+    internal fun nextTimer(id: UUID, dropped: StateTimeoutData?): Pair<Instant, StateTimeoutData>? {
+        val entity = runtime.locks.lockForUpdate(entityClass, id) ?: return null
+        val deadline = entity.stateDeadline?.takeIf { definition.timers[entity.state] != null } ?: return null
+        return (deadline to dataOf(entity)).takeIf { it.second != dropped }
     }
+
+    private fun dataOf(entity: E) = StateTimeoutData(entity.state.name, entity.stateEnteredAt)
 
     private companion object {
         val log = LoggerFactory.getLogger(StateMachine::class.java)

@@ -8,7 +8,6 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.annotation.Bean
-import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.TestPropertySource
 import org.springframework.transaction.support.TransactionTemplate
 import ru.spliterash.core.data.audit.AuditContextProvider
@@ -48,14 +47,11 @@ class AuditExampleTest : PostgresTest() {
     @Autowired lateinit var tx: TransactionTemplate
     @Autowired lateinit var change: ChangeDiscount
     @Autowired lateinit var promos: PromoHistory
-    @Autowired lateinit var jdbc: JdbcTemplate
 
     private fun promo(discount: Int) = Promo().also { it.title = "sale"; it.discount = discount }.also { p -> tx.executeWithoutResult { em.persist(p) } }
 
-    private fun discount(id: UUID) = jdbc.queryForObject("select discount from promo where id = ?", Int::class.java, id)!!
-
     @Test
-    fun `an admin changes a promo, reads its history and restores an old version`() {
+    fun `an admin changes a promo and reads its history`() {
         val promo = promo(10)
         change.change(promo.id, expectedVersion = 0, discount = 20)
         change.change(promo.id, expectedVersion = 1, discount = 30)
@@ -64,15 +60,10 @@ class AuditExampleTest : PostgresTest() {
         assertThat(history.map { it.kind }).containsExactly(RevisionKind.UPDATED, RevisionKind.UPDATED, RevisionKind.CREATED)
         assertThat(history.map { it.changedFields }).containsExactly(setOf("discount"), setOf("discount"), emptySet())
         assertThat(history.first().authorId).isEqualTo(ADMIN)
-
-        promos.restore(promo.id, history.last().revision, expectedVersion = 2)
-
-        assertThat(discount(promo.id)).isEqualTo(10)
-        assertThat(promos.of(promo.id)).hasSize(4)
     }
 
     @Test
-    fun `a bulk operation is one change group that can be undone`() {
+    fun `a bulk operation is one change group`() {
         val first = promo(10)
         val second = promo(10)
         val group = UUID.randomUUID()
@@ -81,11 +72,7 @@ class AuditExampleTest : PostgresTest() {
             change.change(first.id, 0, 50)
             change.change(second.id, 0, 60)
         }
-        assertThat(discount(first.id)).isEqualTo(50)
 
-        promos.undo(group)
-
-        assertThat(discount(first.id)).isEqualTo(10)
-        assertThat(discount(second.id)).isEqualTo(10)
+        assertThat(listOf(first, second).map { promos.of(it.id).first().changeGroupId }).containsOnly(group)
     }
 }

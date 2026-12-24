@@ -21,7 +21,7 @@ import java.security.MessageDigest
  */
 internal object RolePolicyBuilder {
     /** Global permissions the runtime modules declare themselves (scheduled operations, persisted queries), not the code of the application. */
-    val BUILTIN_GLOBALS = listOf("scheduleOperation", "cancelScheduledOperation", "customQuery", "uploadPersistedQueries", "reloadPersistedQueries")
+    val BUILTIN_GLOBALS = listOf("scheduleOperation", "cancelScheduledOperation", "customQuery", "uploadPersistedQueries", "reloadPersistedQueries", "rollbackChangeGroup")
 
     private val OPERATIONS = listOf("read", "create", "update", "delete", "history")
     private val ENUMERATIONS = listOf("relations", "queries", "subscriptions")
@@ -189,7 +189,7 @@ internal object RolePolicyBuilder {
             if (value is ScalarNode && value.tag == Tag.BOOL && value.value == "false") return error(value, "'false' is not a grant: a permission is denied by leaving it out")
             if (value is ScalarNode && value.tag == Tag.NULL) return error(value, "an empty grant: write 'true', a condition or a list of conditions, or leave the permission out")
             if (value is ScalarNode && value.tag == Tag.BOOL) { out[permission] = null; return }
-            if (!conditional) return error(value, "'${permission}' accepts only 'true': the rows of any list are limited by the condition of '${type}.read'")
+            if (!conditional) return error(value, "'${permission}' accepts only 'true': which rows the caller may list is decided by the condition of '${type}.read'")
             val expressions = when (value) {
                 is ScalarNode -> listOf(value)
                 is SequenceNode -> {

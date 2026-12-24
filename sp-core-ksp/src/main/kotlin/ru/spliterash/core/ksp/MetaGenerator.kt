@@ -29,7 +29,7 @@ object MetaGenerator {
             if (pkg.isNotEmpty()) append("package $pkg\n\n")
             append("@org.springframework.stereotype.Component\nclass ${s}MetaMutations(\n    private val support: ru.spliterash.core.graphql.MutationSupport,\n    private val metas: ru.spliterash.core.meta.MetaService,\n")
             if (rules != null) append("    private val rules: $rules,\n")
-            append(") : $RT.ActionProvider {\n")
+            append(") : $RT.ActionProvider${if (e.audited) ", $RT.MetaRollback" else ""} {\n")
             append("    fun attach(args: Map<String, Any?>): Any {\n$load\n")
             append("        if (metas.exists(${e.fqn}::class.java, holder)) throw $AN.ValidationFailedException(listOf($AN.Violation(listOf(\"$h\"), \"META_ALREADY_ATTACHED\", \"${meta.holder} already has ${e.name}\")))\n")
             append("        val violations = $RT.Violations()\n        val input = ${s}Inputs.decodeCreate(args - \"$h\", violations)\n        val entity = ${e.fqn}()\n        entity.holder = holder\n")
@@ -41,6 +41,14 @@ object MetaGenerator {
             append("    fun detach(args: Map<String, Any?>): Any {\n$load\n        val expectedVersion = args[\"expectedVersion\"] as Int?\n")
             append("        val entity = metas.find(${e.fqn}::class.java, holder) ?: throw $AN.NotFoundException(\"${e.name}\", holderId)\n        support.checkVersion(\"${e.name}\", entity.id, entity.version, expectedVersion)\n")
             append("        metas.detach(entity)\n        return holder\n    }\n\n")
+            if (e.audited) {
+                append("    override val entityClass = ${e.fqn}::class.java\n\n    override fun undo(id: java.util.UUID, revision: Long?) {\n")
+                append("        val current = support.entityManager.find(entityClass, id)\n        val entity = current ?: support.recreate(entityClass, id, revision ?: return)\n")
+                append("        support.requireGrant($holderPermissions)\n        support.check($holderPermissions, support.load(${meta.holderFqn}::class.java, \"${meta.holder}\", $RT.ProxyIds.idOf(entity.holder)!!))\n")
+                append("        if (revision == null) return metas.detach(entity)\n        if (current == null) {\n            metas.attach(entity)\n        } else {\n")
+                append("            support.restore(entityClass, entity, revision, listOf<String>(${e.fields.filter { it.input }.joinToString { "\"${it.name}\"" }}))\n            metas.update(entity)\n        }\n    }\n\n")
+                append("    override fun validate(id: java.util.UUID) {\n        val entity = support.entityManager.find(entityClass, id) ?: return\n        val violations = $RT.Violations()\n$validate        support.requireValid(violations)\n    }\n\n")
+            }
             append("    override val operations: List<$RT.ActionOperation> = listOf(\n")
             append("        object : $RT.ActionOperation(\"attach${e.name}\", null, inputMode = $RT.ActionInputMode.WRAPPED) {\n            override fun invoke(id: java.util.UUID?, expectedVersion: Int?, args: Map<String, Any?>): Any = attach(args)\n        },\n")
             append("        object : $RT.ActionOperation(\"update${e.name}\", null, inputMode = $RT.ActionInputMode.RAW) {\n            override fun invoke(id: java.util.UUID?, expectedVersion: Int?, args: Map<String, Any?>): Any = update(expectedVersion, args)\n        },\n")

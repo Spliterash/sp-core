@@ -21,6 +21,9 @@ internal class ApiModel(
 ) {
     val isEmpty get() = entities.isEmpty() && actions.isEmpty()
 
+    /** Whether an entity can be put back to a revision, and so a whole change group can be undone. */
+    val restorable get() = entities.any { "RESTORE" in it.mutations }
+
     fun entity(name: String) = entities.firstOrNull { it.name == name }
 
     companion object {
@@ -77,6 +80,7 @@ internal class ApiModel(
                         (e["templated"] as? Map<String, Any?>)?.let { TemplatedM(it.s("link"), it.l("templates")) },
                         extras(e),
                         (e["subscribe"] as? Boolean) ?: false,
+                        (e["principal"] as? Boolean) ?: false,
                     )
                 },
                 maps("enums").map { EnumM(it.s("name"), it.s("class"), it.l("values")) },

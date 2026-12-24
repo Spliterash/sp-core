@@ -20,6 +20,25 @@ class HistoryReader(private val entityManager: EntityManager, private val reads:
         mapRows(query.resultList)
     }
 
+    /** The same page of the history of every record in [ids], in two statements whatever their number. */
+    fun <E : Any> histories(type: Class<E>, ids: Collection<UUID>, offset: Int = 0, limit: Int = DEFAULT_PAGE): Map<UUID, List<HistoryEntry<E>>> = reads.readOnly {
+        val audit = AuditReaderFactory.get(entityManager)
+        val pages = audit.createQuery().forRevisionsOfEntity(type, false, true)
+            .add(AuditEntity.property(BaseEntity::id.name).`in`(ids))
+            .addProjection(AuditEntity.id())
+            .addProjection(AuditEntity.revisionNumber())
+            .resultList.map { it as Array<*> }.groupBy({ it[0] as UUID }, { it[1] as Long })
+            .mapValues { (_, revisions) -> revisions.sortedDescending().drop(offset).take(limit).toSet() }
+        val revisions = pages.values.flatten().toSet()
+        if (revisions.isEmpty()) return@readOnly emptyMap()
+        val rows = audit.createQuery().forRevisionsOfEntityWithChanges(type, true)
+            .add(AuditEntity.property(BaseEntity::id.name).`in`(ids))
+            .add(AuditEntity.revisionNumber().`in`(revisions))
+            .addOrder(AuditEntity.revisionNumber().desc())
+            .resultList
+        mapRows<E>(rows).groupBy { (it.snapshot as BaseEntity).id }.mapValues { (id, entries) -> entries.filter { it.revision in pages.getValue(id) } }
+    }
+
     /** The revisions of children linked to [relatedId] through [relationProperty] (including deleted children), newest first. */
     fun <E : Any> historyByRelation(
         type: Class<E>,

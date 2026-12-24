@@ -116,6 +116,32 @@ class ArenaMachine : StateMachine<Arena, ArenaState, ArenaEvent>() {
     }
 }
 
+enum class DoorState { CLOSED, OPEN }
+
+@Entity
+class Door : BaseEntity(), StateHolder<DoorState> {
+    @Enumerated(EnumType.STRING)
+    override lateinit var state: DoorState
+    override lateinit var stateEnteredAt: Instant
+    override var stateDeadline: Instant? = null
+}
+
+sealed interface DoorEvent : StateEvent
+data object Open : DoorEvent
+data object Close : DoorEvent
+
+/** Goes back and forth between a state without a timer and one with it. */
+@Component
+class DoorMachine : StateMachine<Door, DoorState, DoorEvent>() {
+    override fun define() = machine {
+        initial(DoorState.CLOSED)
+        on<Open> { from(DoorState.CLOSED).goto(DoorState.OPEN) }
+        on<Close> { from(DoorState.OPEN).goto(DoorState.CLOSED) }
+        on<StateTimeout> { from(DoorState.OPEN).goto(DoorState.CLOSED) }
+        timeout(DoorState.OPEN, after = 60.seconds)
+    }
+}
+
 @SpringBootApplication(scanBasePackageClasses = [Order::class])
 @EntityScan(basePackageClasses = [Order::class])
 class MachineApp {

@@ -1,5 +1,6 @@
 package ru.spliterash.core.graphql
 
+import ru.spliterash.core.data.audit.HistoryRestore
 import jakarta.persistence.EntityManager
 import jakarta.persistence.LockModeType
 import org.hibernate.Hibernate
@@ -35,6 +36,7 @@ class MutationSupport(
     private val groups: ReferenceGroups,
     private val properties: ApiProperties,
     private val events: EntityEvents? = null,
+    private val history: HistoryRestore? = null,
 ) {
     /** The record, or `NotFound`: a record the caller cannot read is as good as missing. */
     fun <E : Any> load(type: Class<E>, typeName: String, id: UUID): E = when (val access = policy.grant(Perms.read(typeName))) {
@@ -48,6 +50,17 @@ class MutationSupport(
             entityManager.createQuery(query).resultList.firstOrNull()
         }
     } ?: throw NotFoundException(typeName, id)
+
+    /** The record as [load] gives it, or null when it does not exist at all. */
+    fun <E : Any> loadIfExists(type: Class<E>, typeName: String, id: UUID): E? = if (entityManager.find(type, id) == null) null else load(type, typeName, id)
+
+    /** Puts the properties [fields] of [entity] back to how they were in [revision]. */
+    fun <E : BaseEntity> restore(type: Class<E>, entity: E, revision: Long, fields: Collection<String>?) = restorer().copy(type, entity.id, revision, entity, fields)
+
+    /** A deleted record as it was in [revision], with its old id; it is not persisted yet. */
+    fun <E : BaseEntity> recreate(type: Class<E>, id: UUID, revision: Long): E = restorer().recreate(type, id, revision)
+
+    private fun restorer() = checkNotNull(history) { "Restoring a revision needs the audit of sp-core" }
 
     /** `VersionConflict` when [expected] is supplied and the record no longer has that version. */
     fun checkVersion(typeName: String, id: UUID, actual: Int, expected: Int?) {

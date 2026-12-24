@@ -1,5 +1,6 @@
 package ru.spliterash.core.graphql
 
+import ru.spliterash.core.data.audit.HistoryEntry
 import graphql.schema.DataFetcher
 import graphql.schema.DataFetchingEnvironment
 import graphql.schema.DataFetchingFieldSelectionSet
@@ -54,6 +55,7 @@ class ApiWiring(
     private val scheduled: () -> ru.spliterash.core.graphql.scheduled.ScheduledOperations?,
     private val runtimeMutations: () -> List<RuntimeMutation>,
     private val subscriptions: EntitySubscriptionEngine,
+    private val rollback: ChangeGroupRollback,
 ) : RuntimeWiringConfigurer {
     private val log = LoggerFactory.getLogger(ApiWiring::class.java)
     private val manifest get() = registry.manifest
@@ -80,24 +82,16 @@ class ApiWiring(
             if (manifest.entities.any { it.searchable.isNotEmpty() }) {
                 t.dataFetcher("search", DataFetcher { env -> search.search(env.getArgument<String>("query")!!, env.getArgument<List<String>>("types"), env.getArgument<Int>("first") ?: properties.defaultPageSize) })
             }
-            t.dataFetcher("whereUsed", DataFetcher { env -> whereUsed(env.getArgument<String>("type")!!, UUID.fromString(env.getArgument<String>("id"))) })
+            t.dataFetcher("whereUsed", DataFetcher { env -> whereUsed(env.getArgument<String>("type")!!, UUID.fromString(env.getArgument<String>("id")), page(env)) })
             for (d in registry.entities.values.filter { manifest.entity(it.name)?.meta == null }) {
                 t.dataFetcher(d.name.replaceFirstChar { it.lowercase() }, DataFetcher { env -> engine.byId(d as ApiDescriptor<Any>, UUID.fromString(env.getArgument<String>("id"))) })
-                t.dataFetcher(plural(d), connectionFetcher(d, null, { policy.requireGrant(Perms.list(d.name)) }))
+                t.dataFetcher(plural(d), listFetcher(d as ApiDescriptor<Any>))
                 if (manifest.entity(d.name)?.audited == true && history != null) {
                     t.dataFetcher(d.name.replaceFirstChar { it.lowercase() } + "History", rootHistoryFetcher(d as ApiDescriptor<Any>))
                 }
             }
-            for (c in manifest.connections.filter { !it.custom }) {
-                val child = registry.entity(c.child)
-                val parent = c.parent.replaceFirstChar { it.lowercase() }
-                val parentDescriptor = registry.entity(c.parent) as ApiDescriptor<Any>
-                // The copy in Query needs the relation grant (if restricted) and a parent the caller can see; the children are filtered by their own read.
-                t.dataFetcher(parent + c.name.replaceFirstChar { it.uppercase() }, connectionFetcher(child, c.field!!, { env ->
-                    if (c.restricted) policy.requireGrant(Perms.relation(c.parent, c.name))
-                    engine.byId(parentDescriptor, UUID.fromString(env.getArgument<String>(parent + "Id"))) ?: throw policy.denied(Perms.read(c.parent))
-                }) { env -> UUID.fromString(env.getArgument<String>(parent + "Id")) })
-            }
+            for (c in manifest.connections.filter { !it.custom }) t.dataFetcher(rootName(c.parent, c.name), relationCopyFetcher(c))
+            for (c in registry.customConnections) t.dataFetcher(rootName(c.parent, c.name), customConnectionFetcher(c) { env -> parentOf(c.parent, c.name, c.restricted, env) })
             t.dataFetcher("me", DataFetcher { _ -> me() })
         }
         for (d in registry.entities.values) {
@@ -135,12 +129,29 @@ class ApiWiring(
         wireEntitySubscriptions(builder)
     }
 
+    /** The name in Query of the copy of a connection: `accountOrderProducts`. */
+    private fun rootName(parent: String, connection: String) = parent.replaceFirstChar { it.lowercase() } + connection.replaceFirstChar { it.uppercase() }
+
+    /** The parent a root copy of a connection is asked for: `<parent>Id`, or the caller's own record when it is left out (only the entity of the caller lets it). */
+    @Suppress("UNCHECKED_CAST")
+    private fun parentOf(parent: String, connection: String, restricted: Boolean, env: DataFetchingEnvironment): Any {
+        if (restricted) policy.requireGrant(Perms.relation(parent, connection))
+        val id = env.getArgument<String>(parent.replaceFirstChar { it.lowercase() } + "Id")?.let(UUID::fromString) ?: policy.principal().accountId
+        return id?.let { engine.byId(registry.entity(parent) as ApiDescriptor<Any>, it) } ?: throw policy.denied(Perms.read(parent))
+    }
+
     @Suppress("UNCHECKED_CAST")
     private fun wireEntitySubscriptions(builder: graphql.schema.idl.RuntimeWiring.Builder) {
         for (d in registry.entities.values.filter { manifest.entity(it.name)?.subscribe == true }) {
             subscriptions.register(d as ApiDescriptor<Any>)
             builder.typeOf("Subscription") { t ->
                 t.dataFetcher("on${d.name}", DataFetcher { env -> subscriptions.subscribe(d, env.getArgument<Map<String, Any?>>("filter"), env.getArgument<List<String>>("kinds")) })
+                for (c in manifest.connections.filter { it.child == d.name && !it.custom }) {
+                    t.dataFetcher("on" + rootName(c.parent, c.name).replaceFirstChar { it.uppercase() }, DataFetcher { env ->
+                        val ofParent = mapOf(c.field!! to mapOf("id" to mapOf("eq" to ProxyIds.idOf(parentOf(c.parent, c.name, c.restricted, env)))))
+                        subscriptions.subscribe(d, mapOf("and" to listOfNotNull(ofParent, env.getArgument<Map<String, Any?>>("filter"))), env.getArgument<List<String>>("kinds"))
+                    })
+                }
             }
             builder.typeOf("${d.name}Event") { t ->
                 fun field(name: String, read: (EntityEventValue) -> Any?) = t.dataFetcher(name, DataFetcher { env -> read(env.getSource<EntityEventValue>()!!) })
@@ -155,12 +166,12 @@ class ApiWiring(
 
     /** Who refers to the record: foreign keys and ids in JSON. The caller must be able to read the target; ids are given only for types readable without a condition. */
     @Suppress("UNCHECKED_CAST")
-    private fun whereUsed(type: String, id: UUID): List<ru.spliterash.core.annotations.ReferenceGroup> {
+    private fun whereUsed(type: String, id: UUID, page: Pair<Int, Int>): List<ru.spliterash.core.annotations.ReferenceGroup> {
         val descriptor = registry.entity(type) as ApiDescriptor<Any>
         policy.requireGrant(Perms.read(type))
         return reads.readOnly {
             // A record the caller cannot see answers like one that does not exist.
-            if (policy.isUnconditional(Perms.read(type)) || engine.byId(descriptor, id) != null) groups.find(type, id) else emptyList()
+            if (policy.isUnconditional(Perms.read(type)) || engine.byId(descriptor, id) != null) groups.find(type, id, offset = page.first, limit = page.second) else emptyList()
         }
     }
 
@@ -192,9 +203,25 @@ class ApiWiring(
                     t.dataFetcher("${c.name}History", relationHistoryFetcher(d.name, c))
                 }
             }
-            for (c in registry.customConnections.filter { it.parent == d.name }) t.dataFetcher(c.name, customConnectionFetcher(c))
+            for (c in registry.customConnections.filter { it.parent == d.name }) {
+                customLoader(c)
+                t.dataFetcher(c.name, customConnectionFetcher(c) { env ->
+                    if (c.restricted) policy.requireGrant(Perms.relation(c.parent, c.name))
+                    env.getSource()!!
+                })
+            }
             t.dataFetcher("availablePermissions", DataFetcher { env -> availablePermissions(d.name, env.getSource()!!, env.getArgument<List<String>>("filter")) })
-            if (manifest.entity(d.name)?.audited == true && history != null) t.dataFetcher("history", historyFetcher(entity))
+            if (manifest.entity(d.name)?.audited == true && history != null) {
+                loaders.forName<RelationKey, List<HistoryEntry<Any>>>("history.${d.name}").registerMappedBatchLoader { keys, _ ->
+                    Mono.fromCallable {
+                        keys.groupBy { it.args }.flatMap { (page, group) ->
+                            val entries = history.histories(entity.entityClass, group.map { it.parent }, page["offset"] as Int, page["limit"] as Int)
+                            group.map { it to entries[it.parent].orEmpty() }
+                        }.toMap()
+                    }
+                }
+                t.dataFetcher("history", historyFetcher(entity))
+            }
         }
     }
 
@@ -229,15 +256,17 @@ class ApiWiring(
     private fun historyFetcher(d: ApiDescriptor<Any>) = DataFetcher<Any?> { env ->
         val source = env.getSource<Any>()!!
         val meta = manifest.entity(d.name)?.meta
-        if (meta == null) policy.check(Perms.history(d.name), org.hibernate.Hibernate.unproxy(source))
+        if (meta != null && policy.isUnconditional(Perms.history(meta.holder)) && policy.isUnconditional(Perms.read(meta.holder))) Unit
+        else if (meta == null) policy.check(Perms.history(d.name), org.hibernate.Hibernate.unproxy(source))
         // The history of a meta is read with the right to read the history of its holder.
         else {
             val holderId = (org.hibernate.Hibernate.unproxy(source).let { it.javaClass.getMethod("getHolder").invoke(it) } as org.hibernate.proxy.HibernateProxy).hibernateLazyInitializer.identifier as UUID
             val holder = engine.byId(registry.entity(meta.holder) as ApiDescriptor<Any>, holderId) ?: throw policy.denied(Perms.history(meta.holder))
             policy.check(Perms.history(meta.holder), holder)
         }
-        val (offset, limit) = historyPage(env)
-        recordHistorySnapshots(env, history!!.history(d.entityClass, ProxyIds.idOf(source)!!, offset, limit))
+        val (offset, limit) = page(env)
+        env.getDataLoader<RelationKey, List<HistoryEntry<Any>>>("history.${d.name}")!!.load(RelationKey(ProxyIds.idOf(source)!!, mapOf("offset" to offset, "limit" to limit)))
+            .thenApply { recordHistorySnapshots(env, it.orEmpty()) }
     }
 
     /** Root `<entity>History(id, offset, limit)` query: supports deleted records and (with unconditional grant) the full entity table feed. */
@@ -246,7 +275,7 @@ class ApiWiring(
         val perm = Perms.history(d.name)
         policy.requireGrant(perm)
         val id = env.getArgument<String>("id")?.let(UUID::fromString)
-        val (offset, limit) = historyPage(env)
+        val (offset, limit) = page(env)
         val access = policy.grant(perm)
         if (id == null) {
             if (access != Access.Unconditional) throw policy.denied(perm)
@@ -268,19 +297,12 @@ class ApiWiring(
         val perm = Perms.history(child.name)
         policy.requireGrant(perm)
         val parentId = ProxyIds.idOf(env.getSource())!!
-        val (offset, limit) = historyPage(env)
-        val access = policy.grant(perm)
-        if (access is Access.Conditional && !policy.evaluableWithoutLoading(perm)) throw policy.denied(perm)
-        fun read(from: Int, size: Int) = history!!.historyByRelation(child.entityClass, c.field!!, parentId, from, size)
-        if (access !is Access.Conditional) return@DataFetcher recordHistorySnapshots(env, read(offset, limit))
-        // The page is cut from the allowed revisions, so it is never short because of hidden ones.
-        val batch = properties.maxPageSize
-        val allowed = generateSequence(0) { it + batch }.map { read(it, batch) }.takeWhile { it.isNotEmpty() }.flatten()
-            .filter { policy.allows(perm, org.hibernate.Hibernate.unproxy(it.snapshot)) }
-        recordHistorySnapshots(env, allowed.drop(offset).take(limit).toList())
+        val (offset, limit) = page(env)
+        if (engine.completeFor(perm, child, null, c.field!!, listOf(parentId)).isEmpty()) throw engine.incomplete(perm)
+        recordHistorySnapshots(env, history!!.historyByRelation(child.entityClass, c.field, parentId, offset, limit))
     }
 
-    private fun historyPage(env: DataFetchingEnvironment): Pair<Int, Int> {
+    private fun page(env: DataFetchingEnvironment): Pair<Int, Int> {
         val offset = env.getArgument<Int>("offset") ?: 0
         val limit = env.getArgument<Int>("limit") ?: 50.coerceAtMost(properties.maxPageSize)
         if (offset < 0) throw BadRequestException("offset must not be negative")
@@ -288,10 +310,9 @@ class ApiWiring(
         return offset to limit
     }
 
-    private fun <E : Any> recordHistorySnapshots(env: DataFetchingEnvironment, entries: List<ru.spliterash.core.data.audit.HistoryEntry<E>>): List<ru.spliterash.core.data.audit.HistoryEntry<E>> {
-        val snapshots = env.graphQlContext.getOrDefault<MutableSet<Any>>(HISTORY_SNAPSHOTS, java.util.Collections.newSetFromMap(java.util.IdentityHashMap()))
+    private fun <E : Any> recordHistorySnapshots(env: DataFetchingEnvironment, entries: List<HistoryEntry<E>>): List<HistoryEntry<E>> {
+        val snapshots = env.graphQlContext.computeIfAbsent<MutableSet<Any>>(HISTORY_SNAPSHOTS) { java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(java.util.IdentityHashMap())) }!!
         entries.forEach { snapshots += it.snapshot }
-        env.graphQlContext.put(HISTORY_SNAPSHOTS, snapshots)
         return entries
     }
 
@@ -340,17 +361,25 @@ class ApiWiring(
         return if (refs.isEmpty()) LoadPlan.NONE else LoadPlan(refs)
     }
 
-    @Suppress("UNCHECKED_CAST")
-    private fun connectionFetcher(d: ApiDescriptor<*>, parentAttribute: String?, guard: (DataFetchingEnvironment) -> Unit, parent: ((DataFetchingEnvironment) -> UUID)? = null) = DataFetcher<Any?> { env ->
-        guard(env)
-        val entity = d as ApiDescriptor<Any>
+    private fun listFetcher(d: ApiDescriptor<Any>) = DataFetcher<Any?> { env ->
+        policy.requireGrant(Perms.list(d.name))
         val args = PageArgs.of(env.arguments)
+        engine.requireComplete(Perms.read(d.name), d, args.filter)
         val plan = loadPlan(env.selectionSet, d)
-        val base: ((jakarta.persistence.criteria.From<*, *>, org.hibernate.query.criteria.HibernateCriteriaBuilder) -> jakarta.persistence.criteria.Predicate)? = parent?.let { p ->
-            val id = p(env)
-            return@let { root, cb -> cb.equal(root.get<Any>(parentAttribute!!).get<UUID>("id"), id) }
-        }
-        ConnectionValue({ engine.page(entity, args, plan, base) }, { engine.count(entity, args, base) })
+        ConnectionValue({ engine.page(d, args, plan) }, { engine.count(d, args) })
+    }
+
+    /** The copy of a connection in Query: needs the relation grant (if restricted), a parent the caller can see and the right to read the children. */
+    @Suppress("UNCHECKED_CAST")
+    private fun relationCopyFetcher(c: ManifestConnection) = DataFetcher<Any?> { env ->
+        val child = registry.entity(c.child) as ApiDescriptor<Any>
+        val id = ProxyIds.idOf(parentOf(c.parent, c.name, c.restricted, env))!!
+        val args = PageArgs.of(env.arguments)
+        val read = Perms.read(c.child)
+        if (engine.completeFor(read, child, args.filter, c.field!!, listOf(id)).isEmpty()) throw engine.incomplete(read)
+        val plan = loadPlan(env.selectionSet, child)
+        val ofParent = { root: jakarta.persistence.criteria.From<*, *>, cb: org.hibernate.query.criteria.HibernateCriteriaBuilder -> cb.equal(root.get<Any>(c.field).get<UUID>("id"), id) }
+        ConnectionValue({ engine.page(child, args, plan, ofParent) }, { engine.count(child, args, ofParent) })
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -361,8 +390,12 @@ class ApiWiring(
         loaders.forName<RelationKey, PageData<Any>>(loader).registerMappedBatchLoader { keys, _ ->
             Mono.fromCallable {
                 val result = HashMap<RelationKey, PageData<Any>>()
-                for ((raw, group) in keys.groupBy { it.args }) {
+                for ((raw, all) in keys.groupBy { it.args }) {
                     val args = PageArgs.of(raw)
+                    // A parent whose children are not all open to the caller gets no page, which the fetcher answers with a refusal.
+                    val open = engine.completeFor(Perms.read(c.child), child, args.filter, field, all.map { it.parent })
+                    val group = all.filter { it.parent in open }
+                    if (group.isEmpty()) continue
                     if (group.size == 1) {
                         val id = group.single().parent
                         result[group.single()] = engine.page(child, args, LoadPlan.NONE) { root, cb -> cb.equal(root.get<Any>(field).get<UUID>("id"), id) }
@@ -389,26 +422,35 @@ class ApiWiring(
             if (c.restricted) policy.requireGrant(Perms.relation(parentName, c.name))
             val id = ProxyIds.idOf(env.getSource())!!
             val key = RelationKey(id, env.arguments)
-            env.getDataLoader<RelationKey, PageData<Any>>(loader)!!.load(key).thenApply { page -> ConnectionValue({ page }, { 0 }, "$loader#count" to key) }
+            env.getDataLoader<RelationKey, PageData<Any>>(loader)!!.load(key).thenApply { page: PageData<Any>? -> ConnectionValue({ page!! }, { 0 }, "$loader#count" to key).takeIf { page != null } ?: throw engine.incomplete(Perms.read(c.child)) }
+        }
+    }
+
+    /** The rows of a custom connection by parent; a parent with a row the caller may not read is left out, which the fetcher answers with a refusal. */
+    private fun customLoader(c: CustomConnection) {
+        val read = Perms.read(c.child)
+        loaders.forName<Any, List<Any>>("custom.${c.parent}.${c.name}").registerMappedBatchLoader { parents, _ ->
+            Mono.fromCallable {
+                reads.readOnly {
+                    val byId = c.load(parents.toList())
+                    parents.associateWith { byId[ProxyIds.idOf(it)] ?: emptyList() }.filterValues { rows -> policy.isUnconditional(read) || rows.all { policy.allows(read, it) } }
+                }
+            }
         }
     }
 
     /** A custom connection loads the children of a batch of parents itself; here it is gated by the relation grant (if restricted) and paged by offset (`first`, `limit`, `offset`, `after`), without `filter` and `orderBy`. */
-    private fun customConnectionFetcher(c: CustomConnection): DataFetcher<Any?> {
-        val loader = "custom.${c.parent}.${c.name}"
-        loaders.forName<Any, List<Any>>(loader).registerMappedBatchLoader { parents, _ ->
-            Mono.fromCallable {
-                val byId = c.load(parents.toList())
-                parents.associateWith { byId[ProxyIds.idOf(it)] ?: emptyList() }
-            }
-        }
+    private fun customConnectionFetcher(c: CustomConnection, parent: (DataFetchingEnvironment) -> Any): DataFetcher<Any?> {
+        val read = Perms.read(c.child)
         return DataFetcher { env ->
-            if (c.restricted) policy.requireGrant(Perms.relation(c.parent, c.name))
+            val source = parent(env)
+            policy.requireGrant(read)
             val args = PageArgs.of(env.arguments)
             if (args.filter != null || args.orderBy.isNotEmpty() || args.last != null || args.before != null) {
                 throw BadRequestException("${c.name} accepts first, limit, offset and after only")
             }
-            env.getDataLoader<Any, List<Any>>(loader)!!.load(env.getSource()!!).thenApply { rows ->
+            env.getDataLoader<Any, List<Any>>("custom.${c.parent}.${c.name}")!!.load(source).thenApply { rows: List<Any>? ->
+                if (rows == null) throw engine.incomplete(read)
                 val start: Int = args.offset ?: args.after?.toIntOrNull()?.plus(1) ?: 0
                 val size: Int = args.first ?: args.limit ?: properties.defaultPageSize
                 val items = rows.drop(start).take(size)
@@ -430,6 +472,7 @@ class ApiWiring(
         registry.actions[field]?.let { a ->
             return { env -> invokeAction(a, env) }
         }
+        if (field == "rollbackChangeGroup") return { env -> rollback.rollback(UUID.fromString(env.getArgument<Map<String, Any?>>("input")!!["changeGroupId"] as String)) }
         for ((name, crud) in registry.crud) {
             val input = { env: DataFetchingEnvironment -> (env.getArgument<Map<String, Any?>>("input")).orEmpty() }
             val id = { env: DataFetchingEnvironment -> UUID.fromString(env.getArgument<String>("id")) }
@@ -439,6 +482,10 @@ class ApiWiring(
                 "delete$name" -> return { env ->
                     val raw = input(env)
                     crud.delete(UUID.fromString(raw["id"] as String), raw["expectedVersion"] as Int?, raw - "id" - "expectedVersion")
+                }
+                "restore$name" -> return { env ->
+                    val raw = input(env)
+                    crud.restore(UUID.fromString(raw["id"] as String), raw["revision"] as Long, raw["expectedVersion"] as Int?)
                 }
                 "bulkUpdate$name" -> return { env ->
                     val raw = input(env)

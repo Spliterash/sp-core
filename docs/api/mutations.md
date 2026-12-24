@@ -17,6 +17,7 @@ and `update<Meta>(<holder>Id: ID!, expectedVersion: Int, input: Update<Meta>Inpu
 | --- | --- |
 | `create<E>` | `input: Create<E>Input!` |
 | `delete<E>` | `input: Delete<E>Input! { id: ID!, expectedVersion: Int }`, one input type per entity |
+| `restore<E>` | `input: Restore<E>Input! { id: ID!, revision: Long!, expectedVersion: Int }` |
 | `bulkUpdate<E>` | `input: BulkUpdate<E>Input! { items: [BulkItemInput!]!, patch: Update<E>Input! }` |
 | `bulkRevert<E>ToTemplate` | `input: { items: [BulkItemInput!]!, fields: [String!] }` |
 | `attach<Meta>` / `detach<Meta>` | flat `input: { <holder>Id: ID!, <fields of the meta> }` / `input: { <holder>Id: ID!, expectedVersion: Int }` |
@@ -31,6 +32,26 @@ rules → hooks → flush. A union error rolls the transaction back, a database 
 
 `expectedVersion` is optional everywhere: when supplied, it is compared with the version of the loaded row, and a mismatch is `VersionConflict { currentVersion, current }`
 without changing anything (the current record is read from the primary after the rollback). When omitted, the check is skipped while the optimistic `@Version` lock still guards concurrent writes at flush (`ConstraintsTest` runs two parallel updates).
+
+## Restoring from the history
+
+`ApiMutation.RESTORE` on an `@Audited` entity adds `restore<E>(input: { id, revision, expectedVersion })`; `revision` comes from `<e>.history`
+or `<e>History`. The rules and hooks of an ordinary change apply.
+
+* A record that exists gets the `@Input` fields of the revision back, with the rights `history` and `update` (a closed field also needs its
+  `write`). What the application keeps by itself (a state, a counter) stays as it is now.
+* A deleted record is created again with the same id and its whole audited state, with the rights `history` and `create`. The revision of the
+  deletion stands for the last state before it.
+
+A revision that does not fit the code of today is `ValidationFailed` and changes nothing: the rules or a hook refuse it, a reference is gone, a
+required field had no value then, or its JSON can no longer be read.
+
+When any entity has it, `rollbackChangeGroup(input: { changeGroupId })` undoes everything one transaction (or bulk operation) did, or nothing.
+It needs `global.rollbackChangeGroup` and, for every record, the rights of the `restore<E>` or `delete<E>` it amounts to; metas need `update` of
+their holder and are held to their rules once the whole group is undone. A record changed after the group is `VersionConflict`, a created one that is referenced now is `HasReferences`; one that cannot be undone is `BulkFailed` with its id.
+Applying a template, or deleting a record it generated, also changes the template instance, which has no `restore`: such a group is refused.
+
+Example: `ShopRestoreTest`.
 
 ## Hooks
 

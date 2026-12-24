@@ -12,7 +12,7 @@ import ru.spliterash.core.security.policy.PermissionDeniedException
 class ApiExceptionResolver : DataFetcherExceptionResolverAdapter() {
     override fun resolveToSingleError(ex: Throwable, env: DataFetchingEnvironment): GraphQLError? {
         if (ex is PermissionDeniedException) {
-            return error(env, if (ex.anonymous) ErrorType.UNAUTHORIZED else ErrorType.FORBIDDEN, if (ex.anonymous) "Unauthorized" else "Forbidden", mapOf("permission" to ex.permission.key))
+            return error(env, if (ex.anonymous) ErrorType.UNAUTHORIZED else ErrorType.FORBIDDEN, ex.reason ?: if (ex.anonymous) "Unauthorized" else "Forbidden", mapOf("permission" to ex.permission.key))
         }
         if (ex is AccessDeniedException) return error(env, ErrorType.FORBIDDEN, "Forbidden")
         if (ex is AuthenticationException) return error(env, ErrorType.UNAUTHORIZED, "Unauthorized")

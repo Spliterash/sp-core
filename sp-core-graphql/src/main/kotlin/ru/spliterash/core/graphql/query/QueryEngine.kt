@@ -1,5 +1,10 @@
 package ru.spliterash.core.graphql.query
 
+import ru.spliterash.core.security.policy.paths
+import ru.spliterash.core.security.policy.RowFacts
+import ru.spliterash.core.security.policy.PermissionDeniedException
+import ru.spliterash.core.graphql.api.ProxyIds
+import ru.spliterash.core.annotations.EntityPermission
 import jakarta.persistence.EntityManager
 import jakarta.persistence.criteria.Expression
 import jakarta.persistence.criteria.From
@@ -71,9 +76,61 @@ class QueryEngine(
         if (field.restricted && !policy.isUnconditional(Perms.fieldRead(d.name, field.name))) throw policy.denied(Perms.fieldRead(d.name, field.name))
     }
 
-    /** The condition of the caller's `read` on [d], to be added to a query on its [root]; null when everything is readable. */
-    private fun readPredicate(d: ApiDescriptor<*>, root: From<*, *>, cb: HibernateCriteriaBuilder, query: jakarta.persistence.criteria.AbstractQuery<*>, joins: Joins): Predicate? =
-        policy.predicate(Perms.read(d.name), root, cb, query) { path -> joins.at(path) }
+    // ---- rights on lists
+
+    /** Refuses a list of [d] unless [permission] follows from its [filter]: what is hidden from the caller is never left out silently. */
+    fun requireComplete(permission: EntityPermission<*>, d: ApiDescriptor<*>, filter: Map<String, Any?>?) {
+        if (policy.isUnconditional(permission)) return
+        policy.requireGrant(permission)
+        if (!policy.covers(permission, RowFacts(facts(d, filter)))) throw incomplete(permission)
+    }
+
+    /** The parents among [parentIds] whose children selected by [filter] are all open to the caller; [parentField] is the reference of the child. */
+    fun completeFor(permission: EntityPermission<*>, d: ApiDescriptor<*>, filter: Map<String, Any?>?, parentField: String, parentIds: Collection<UUID>): Set<UUID> {
+        if (policy.isUnconditional(permission)) return parentIds.toSet()
+        policy.requireGrant(permission)
+        val facts = facts(d, filter)
+        val known = parentIds.filter { policy.covers(permission, RowFacts(facts + (listOf(parentField, "id") to setOf<Any?>(it)))) }.toSet()
+        val rest = parentIds - known
+        if (rest.isEmpty()) return known
+        return known + reads.readOnly {
+            val cb = builder
+            val query = cb.createQuery(registry().entity(d.field(parentField).typeName).entityClass)
+            val root = query.from(query.resultType)
+            query.where(root.get<UUID>(BaseEntity::id.name).`in`(rest))
+            entityManager.createQuery(query).resultList.filter { policy.covers(permission, RowFacts(facts, parentField, it)) }.map { ProxyIds.idOf(it)!! }
+        }
+    }
+
+    /** The refusal of a list that holds records the caller may not see. */
+    fun incomplete(permission: EntityPermission<*>): PermissionDeniedException {
+        val paths = (policy.grant(permission) as? Access.Conditional)?.conditions.orEmpty().flatMap { it.paths() }.map { it.toString() }.distinct()
+        return policy.denied(permission, "The list holds records you cannot read. Narrow it by a filter" + (if (paths.isEmpty()) "" else " on ${paths.joinToString(" or ")}") + ", or read it through its parent")
+    }
+
+    /** The values the [filter] leaves possible, for the fields it compares with `eq`, `in` or `isNull: true` at the top level or inside `and`. */
+    @Suppress("UNCHECKED_CAST")
+    private fun facts(d: ApiDescriptor<*>, filter: Map<String, Any?>?, path: List<String> = emptyList()): Map<List<String>, Set<Any?>> {
+        val out = HashMap<List<String>, Set<Any?>>()
+        fun add(at: List<String>, values: Set<Any?>) { out.merge(at, values) { a, b -> a intersect b } }
+        for ((key, value) in filter.orEmpty()) {
+            if (value == null || key == "or" || key == "not") continue
+            if (key == "and") {
+                (value as List<Map<String, Any?>>).forEach { part -> facts(d, part, path).forEach(::add) }
+                continue
+            }
+            val field = d.fields.firstOrNull { it.name == key } ?: continue
+            if (field.kind == ApiKind.ENTITY) facts(registry().entity(field.typeName), value as Map<String, Any?>, path + key).forEach(::add)
+            else for ((name, operand) in value as Map<String, Any?>) {
+                if (operand == null) continue
+                if (name == "isNull" && operand == true) add(path + key, setOf(null))
+                if (name != "eq" && name != "in") continue
+                val converted = operations.getValue(name).converted(operand, entityManager.metamodel.entity(d.entityClass).getAttribute(key).javaType)
+                add(path + key, (converted as? Collection<*> ?: listOf(converted)).map { if (it is Enum<*>) it.name else it }.toSet())
+            }
+        }
+        return out
+    }
 
     /** The value of the sort key of [entity], as stored in the cursor. */
     @Suppress("UNCHECKED_CAST")
@@ -206,7 +263,6 @@ class QueryEngine(
         val where = ArrayList<Predicate>()
         base?.invoke(root, cb)?.let { where += it }
         args.filter?.let { predicate(d, it, joins) }?.let { where += it }
-        readPredicate(d, root, cb, query, joins)?.let { where += it }
         val exprs = keys.map { keyExpression(joins, it) }
         val backward = !w.forward
         val cursor = if (w.forward) w.after else w.before
@@ -235,7 +291,6 @@ class QueryEngine(
         val where = ArrayList<Predicate>()
         base?.invoke(root, cb)?.let { where += it }
         args.filter?.let { predicate(d, it, joins) }?.let { where += it }
-        readPredicate(d, root, cb, query, joins)?.let { where += it }
         query.select(cb.count(root)).where(*where.toTypedArray())
         entityManager.createQuery(query).singleResult
     }
@@ -302,7 +357,6 @@ class QueryEngine(
         val innerWhere = ArrayList<Predicate>()
         innerWhere += parentId.`in`(parentIds)
         args.filter?.let { predicate(d, it, innerJoins) }?.let { innerWhere += it }
-        readPredicate(d, innerRoot, cb, inner, innerJoins)?.let { innerWhere += it }
         inner.where(*innerWhere.toTypedArray())
 
         val outer = cb.createTupleQuery()
@@ -331,7 +385,6 @@ class QueryEngine(
         val where = ArrayList<Predicate>()
         where += parentId.`in`(parentIds)
         args.filter?.let { predicate(d, it, joins) }?.let { where += it }
-        readPredicate(d, root, cb, query, joins)?.let { where += it }
         query.multiselect(parentId, cb.count(root)).where(*where.toTypedArray()).groupBy(parentId)
         parentIds.associateWith { 0L } + entityManager.createQuery(query).resultList.associate { it.get(0, UUID::class.java) to (it.get(1) as Number).toLong() }
     }
@@ -343,7 +396,7 @@ class QueryEngine(
         val cb = builder
         val query = cb.createQuery(d.entityClass)
         val root = query.from(d.entityClass)
-        val where = listOfNotNull(root.get<UUID>(BaseEntity::id.name).`in`(ids), readPredicate(d, root, cb, query, Joins(root, fetch = false)))
+        val where = listOfNotNull(root.get<UUID>(BaseEntity::id.name).`in`(ids), Joins(root, fetch = false).let { joins -> policy.predicate(Perms.read(d.name), root, cb, query, joins::at) })
         query.select(root).where(*where.toTypedArray())
         entityManager.createQuery(query).resultList.associateBy { (it as BaseEntity).id }
     }

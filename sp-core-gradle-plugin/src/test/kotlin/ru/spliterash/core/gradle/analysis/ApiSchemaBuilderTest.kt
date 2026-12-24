@@ -159,4 +159,19 @@ class ApiSchemaBuilderTest {
         }
         assertTrue("shop.Product" in e.message!! && "legacy.Product" in e.message!!, e.message)
     }
+
+    @Test
+    fun `restore brings its input and the rollback of a change group`() {
+        assertFalse("rollbackChangeGroup" in ApiSchemaBuilder.build(model(product)))
+        val sdl = ApiSchemaBuilder.build(model(entity("Tag", "x.Tag", listOf("UPDATE", "RESTORE"))))
+        assertTrue("restoreTag(input: RestoreTagInput!)" in sdl && "rollbackChangeGroup(input: RollbackChangeGroupInput!): ChangeGroupRollback!" in sdl, sdl)
+        assertTrue(Regex("input RestoreTagInput \\{\\s+expectedVersion: Int\\s+id: ID!\\s+revision: Long!").containsMatchIn(sdl), sdl)
+    }
+
+    @Test
+    fun `two entities of the caller fail the build and name both`() {
+        fun principal(name: String) = EntityM(name, "x.$name", name.lowercase() + "s", name.lowercase(), emptyList(), false, emptyList(), false, emptyList(), emptyList(), principal = true)
+        val e = assertThrows<SpCoreAnalysisException> { ApiSchemaBuilder.build(model(principal("User"), principal("Account"))) }
+        assertTrue("x.User" in e.message!! && "x.Account" in e.message!!, e.message)
+    }
 }

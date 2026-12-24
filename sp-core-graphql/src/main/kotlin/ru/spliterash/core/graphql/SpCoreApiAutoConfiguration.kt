@@ -76,7 +76,19 @@ class SpCoreApiAutoConfiguration {
         groups: ReferenceGroups,
         properties: ApiProperties,
         events: ObjectProvider<ru.spliterash.core.data.events.EntityEvents>,
-    ) = MutationSupport(entityManager, policy, { registry.getObject() }, groups, properties, events.ifAvailable)
+        history: ObjectProvider<ru.spliterash.core.data.audit.HistoryRestore>,
+    ) = MutationSupport(entityManager, policy, { registry.getObject() }, groups, properties, events.ifAvailable, history.ifAvailable)
+
+    @Bean
+    fun spCoreChangeGroupRollback(
+        support: MutationSupport,
+        history: ObjectProvider<ru.spliterash.core.data.audit.HistoryRestore>,
+        registry: ObjectProvider<ApiRegistry>,
+        metas: ObjectProvider<ru.spliterash.core.graphql.api.MetaRollback>,
+    ) = ChangeGroupRollback(support, { history.getObject() }, { registry.getObject() }, metas.orderedStream().toList())
+
+    @Bean
+    fun spCoreRollbackPermission() = ru.spliterash.core.security.config.BuiltinPermissions(listOf(ChangeGroupRollback.PERMISSION))
 
     @Bean
     fun spCoreApiErrorMapper(registry: ObjectProvider<ApiRegistry>, reads: ReadTransactions, entityManager: EntityManager) =
@@ -130,7 +142,8 @@ class SpCoreApiAutoConfiguration {
         scheduled: ObjectProvider<ScheduledOperations>,
         runtimeMutations: ObjectProvider<RuntimeMutation>,
         subscriptions: EntitySubscriptionEngine,
-    ): RuntimeWiringConfigurer = ApiWiring(registry, schema, engine, transaction, errors, policy, properties, loaders, search, groups, reads, catalog, history.ifAvailable, { scheduled.ifAvailable }, { runtimeMutations.orderedStream().toList() }, subscriptions)
+        rollback: ChangeGroupRollback,
+    ): RuntimeWiringConfigurer = ApiWiring(registry, schema, engine, transaction, errors, policy, properties, loaders, search, groups, reads, catalog, history.ifAvailable, { scheduled.ifAvailable }, { runtimeMutations.orderedStream().toList() }, subscriptions, rollback)
 
     @Bean
     @ConditionalOnBean(Outbox::class)

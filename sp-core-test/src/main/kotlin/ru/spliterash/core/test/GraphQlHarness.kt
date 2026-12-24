@@ -1,5 +1,8 @@
 package ru.spliterash.core.test
 
+import graphql.ExecutionResult
+import org.reactivestreams.Publisher
+import org.springframework.graphql.ExecutionGraphQlResponse
 import org.springframework.graphql.ExecutionGraphQlService
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.security.core.context.SecurityContextImpl
@@ -9,6 +12,7 @@ import ru.spliterash.core.security.principal.PrincipalResolver
 import ru.spliterash.core.security.principal.SecurityPrincipal
 import ru.spliterash.core.security.principal.TokenPrincipalResolver
 import org.springframework.graphql.support.DefaultExecutionGraphQlRequest
+import reactor.core.publisher.Flux
 import java.util.Locale
 import java.util.UUID
 
@@ -29,13 +33,23 @@ class GraphQlHarness(
         return GraphQlHarness(service, tokens, resolver, resolver.fromJwt(jwt, JwtRoles.of(jwt)))
     }
 
-    fun execute(document: String, variables: Map<String, Any?> = emptyMap(), context: Map<String, Any> = emptyMap()): GraphQlResult {
+    fun execute(document: String, variables: Map<String, Any?> = emptyMap(), context: Map<String, Any> = emptyMap()): GraphQlResult =
+        GraphQlResult(respond(document, variables, context).toMap())
+
+    /** The events of a subscription [document]; fails when it is refused, and a refusal itself is read with [execute]. */
+    fun subscribe(document: String, variables: Map<String, Any?> = emptyMap()): Flux<GraphQlResult> {
+        val response = respond(document, variables, emptyMap())
+        check(response.errors.isEmpty()) { response.errors.joinToString { it.message.orEmpty() } }
+        return Flux.from(response.getData<Publisher<ExecutionResult>>()!!).map { GraphQlResult(it.toSpecification()) }
+    }
+
+    private fun respond(document: String, variables: Map<String, Any?>, context: Map<String, Any>): ExecutionGraphQlResponse {
         val request = DefaultExecutionGraphQlRequest(document, null, variables, null, UUID.randomUUID().toString(), Locale.ROOT)
         if (context.isNotEmpty()) request.configureExecutionInput { _, builder -> builder.graphQLContext(context).build() }
         val previous = SecurityContextHolder.getContext()
         SecurityContextHolder.setContext(SecurityContextImpl(PrincipalAuthentication(principal)))
         try {
-            return GraphQlResult(service.execute(request).block()!!.toMap())
+            return service.execute(request).block()!!
         } finally {
             SecurityContextHolder.setContext(previous)
         }

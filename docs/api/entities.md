@@ -18,10 +18,10 @@ class ProductCategory : BaseEntity() {
 
 | Annotation | Meaning |
 | --- | --- |
-| `@Api(name, mutations, bulk)` | exposes the entity; `name` overrides the GraphQL name (`CatalogProduct` is `Product`); only the listed mutations exist |
+| `@Api(name, mutations, bulk, principal)` | exposes the entity; `name` overrides the GraphQL name (`CatalogProduct` is `Product`); only the listed mutations exist; `principal` marks the entity of the caller, whose id connections take by default |
 | `@Input` | the property is part of `CreateXInput`/`UpdateXInput`; a non-null property without a default is required on create |
 | `@Hidden` | the property is not in the schema (it cannot also be `@Input`) |
-| `@Connection("products")` | on a `@ManyToOne`: the parent gets a `products` connection and `Query` a copy with the parent id |
+| `@Connection("products")` | on a `@ManyToOne`: the parent gets a `products` connection and `Query` a copy with the parent id, see [querying](querying.md) |
 | `@Action` | a function of `EntityActions<X>` or `GlobalActions` becomes a mutation, see [mutations](mutations.md) |
 | `@EntityReference(Target::class, acyclic)` | an id inside a JSON column that points to an entity, see [validation](validation.md) |
 | `@Searchable(title)` | on a `String` property: includes the entity in the global `search` (first property or `title = true` is `SearchHit.title`), see [admin operations](admin-operations.md) |

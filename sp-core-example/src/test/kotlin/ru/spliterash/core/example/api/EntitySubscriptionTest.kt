@@ -1,5 +1,6 @@
 package ru.spliterash.core.example.api
 
+import ru.spliterash.core.security.policy.PermissionDeniedException
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.awaitility.Awaitility.await
@@ -58,9 +59,15 @@ class EntitySubscriptionTest : ApiTest() {
 
     private fun until(condition: () -> Boolean) = await().atMost(Duration.ofSeconds(10)).pollInterval(Duration.ofMillis(20)).until(condition)
 
+    /** A category whose creation is already delivered, so the subscriptions opened next do not see it. */
+    private fun announced(name: String): String {
+        val created = subscribe("ProductCategory", mapOf("name" to mapOf("eq" to name)))
+        return category(name).also { until { created.isNotEmpty() } }
+    }
+
     @Test
     fun `a change is loaded once for all its subscribers`() {
-        val id = category("one")
+        val id = announced("one")
         val all = (1..50).map { subscribe("ProductCategory", mapOf("name" to mapOf("eq" to "one"))) }
         val others = (1..50).map { subscribe("ProductCategory", mapOf("id" to mapOf("eq" to UUID.randomUUID().toString()))) }
         val statistics = em.entityManagerFactory.unwrap(org.hibernate.SessionFactory::class.java).statistics.also { it.isStatisticsEnabled = true }
@@ -78,7 +85,7 @@ class EntitySubscriptionTest : ApiTest() {
 
     @Test
     fun `a slow subscriber delays neither the mutation nor the others`() {
-        val id = category("slow")
+        val id = announced("slow")
         val release = CountDownLatch(1)
         subscribe("ProductCategory") { release.await() }
         val quick = subscribe("ProductCategory")
@@ -92,16 +99,20 @@ class EntitySubscriptionTest : ApiTest() {
     }
 
     @Test
-    fun `a condition of the role selects the changes, no filter needed`() {
+    fun `a subscription is whole or refused, the connection of an account keeps it to the own records`() {
         val me = UUID.randomUUID()
         val (mine, other) = seed { newAccount("me", id = me) to newAccount("other") }
-        val received = subscribe("AccountSetting", accountId = me, role = "default")
+        assertThatThrownBy { subscribe("AccountSetting", accountId = me, role = "default") }.isInstanceOf(PermissionDeniedException::class.java).hasMessageContaining("account.id")
+        val received = CopyOnWriteArrayList<Any?>()
+        val own = harness.asAccount(me, listOf("default"))
+        open += own.subscribe("subscription { onAccountOwnSettings { id kind } }").subscribe { received += it.get("onAccountOwnSettings") }
+        assertThatThrownBy { own.subscribe("subscription { onAccountOwnSettings(accountId: \"${other.id}\") { id } }").blockFirst(Duration.ofMillis(300)) }.hasMessageContaining("account.id")
         seed { newSetting(other, "foreign") }
-        val own = seed { newSetting(mine, "own") }
-        seed { em.remove(em.find(AccountSetting::class.java, own.id)) }
+        val setting = seed { newSetting(mine, "own") }
+        seed { em.remove(em.find(AccountSetting::class.java, setting.id)) }
 
         until { received.size == 2 }
-        assertThat(received.map { it.id to it.kind }).containsExactly(own.id to ChangeKind.CREATED, own.id to ChangeKind.DELETED)
+        assertThat(received).containsExactly(mapOf("id" to setting.id.toString(), "kind" to "CREATED"), mapOf("id" to setting.id.toString(), "kind" to "DELETED"))
     }
 
     @Test
@@ -139,6 +150,8 @@ class EntitySubscriptionTest : ApiTest() {
         val received = filters.map { subscribe("Product", it) }
         val everything = subscribe("Product")
         ids.forEach { id -> seed { em.find(CatalogProduct::class.java, id).updatedAt = Instant.now() } }
+        // An update is read again when it is delivered, so the records must outlive it.
+        until { everything.count { it.kind == ChangeKind.UPDATED } == ids.size }
         ids.forEach { id -> seed { em.remove(em.find(CatalogProduct::class.java, id)) } }
 
         until { everything.count { it.kind == ChangeKind.DELETED } == ids.size }

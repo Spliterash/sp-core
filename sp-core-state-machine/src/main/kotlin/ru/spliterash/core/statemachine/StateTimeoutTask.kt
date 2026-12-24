@@ -36,10 +36,13 @@ class StateTimeoutTask(
         }
         timers().running.set(taskInstance.id)
         try {
-            val outcome = TransactionTemplate(transactions).execute { machine.onTimer(entityId, taskInstance.data) }!!
-            return when (outcome) {
-                TimerOutcome.Remove -> CompletionHandler.OnCompleteRemove()
-                is TimerOutcome.Reschedule -> CompletionHandler { complete, operations -> operations.reschedule(complete, outcome.at, outcome.data) }
+            val dropped = TransactionTemplate(transactions).execute { machine.onTimer(entityId, taskInstance.data) }
+            // What happens to the task is decided in the transaction that ends it, not by what the run saw.
+            return CompletionHandler { complete, operations ->
+                TransactionTemplate(transactions).executeWithoutResult {
+                    val next = machine.nextTimer(entityId, dropped)
+                    if (next == null) operations.remove() else operations.reschedule(complete, next.first, next.second)
+                }
             }
         } finally {
             timers().running.remove()

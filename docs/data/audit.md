@@ -36,7 +36,7 @@ One revision per transaction that changed audited entities, in `history.revinfo`
 ```kotlin
 // file: sp-core-example/src/main/kotlin/ru/spliterash/core/example/data/PromoHistory.kt
 @Component
-class PromoHistory(private val history: HistoryReader, private val restore: HistoryRestore) {
+class PromoHistory(private val history: HistoryReader) {
     /** The revisions of a promo, newest first. */
     fun of(id: UUID): List<HistoryEntry<Promo>> = history.history(Promo::class.java, id)
 ```
@@ -45,19 +45,12 @@ class PromoHistory(private val history: HistoryReader, private val restore: Hist
 request, group, kind (`CREATED|UPDATED|DELETED`), version, `changedFields` (empty for a creation: everything is new) and the
 snapshot. The `version` column is never listed as a changed field. A record with three changes has four entries.
 
+`HistoryReader.histories(type, ids, offset, limit)` reads the same page for many records in two statements; the `history` field of a list uses it.
+
 ## Restoring a version and undoing a group
 
-Both are ordinary changes in a `MutationTransaction`: a new revision, `version + 1`, never a silent overwrite.
-
-* `restoreVersion(type, id, revision, expectedVersion)` copies the audited fields of the snapshot onto the record. A stale
-  `expectedVersion` is `VersionConflict` (nothing changes); a snapshot that points to a record that no longer exists is
-  `ValidationFailed` on that field; a record that was deleted is created again with the same id (the expected version is
-  then ignored).
-* `rollbackGroup(groupId)` undoes a whole group in one transaction and a new group: changed records go back to their state
-  before the group, created ones are deleted, deleted ones come back. If any record was changed **after** the group, the
-  answer is `VersionConflict` with that record; if a created record is now referenced by something else,
-  `HasReferences` lists the references. Either way nothing is changed. At most `sp-core.audit.rollback-max-entities` (1000)
-  records are rolled back at once.
+Both are mutations, `restore<E>` and `rollbackChangeGroup`, with the rights, rules and hooks of an ordinary change: a new revision,
+`version + 1`. See [mutations](../api/mutations.md). At most `sp-core.audit.rollback-max-entities` (1000) records are rolled back at once.
 
 ## Blocked deletes
 

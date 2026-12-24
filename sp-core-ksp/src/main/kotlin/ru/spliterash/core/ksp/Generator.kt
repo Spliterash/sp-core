@@ -140,7 +140,7 @@ object Generator {
         for (f in inputs) b.append(if (f.type.kind == Kind.ENTITY) "            $RT.ProxyIds.idOf(e.${f.name}),\n" else "            e.${f.name},\n")
         b.append("        )\n    }\n")
         // The properties a template manages are told apart from the ones the caller changed.
-        if (e.templated != null) {
+        if (e.templated != null || "RESTORE" in e.mutations) {
             b.append("\n    /** The names of the input properties that [e] has changed since the snapshot. */\n    fun changedFields(e: ${e.fqn}): List<String> {\n        val changed = ArrayList<String>()\n")
             for (f in inputs) b.append(if (f.type.kind == Kind.ENTITY) "        if ($RT.ProxyIds.idOf(e.${f.name}) != ${f.name}Id) changed += \"${f.name}\"\n" else "        if (e.${f.name} != ${f.name}) changed += \"${f.name}\"\n")
             b.append("        return changed\n    }\n")
@@ -364,6 +364,33 @@ object Generator {
             if (dHooks != null) b.append("        $dHooks.afterDelete(entity, input!!)\n") else if (baseHooks != null) b.append("        $baseHooks.afterDelete(entity)\n")
             b.append("        return $RT.DeletedResult(id)\n    }\n\n")
         }
+        if ("RESTORE" in e.mutations) {
+            b.append("    override fun restore(id: java.util.UUID, revision: Long, expectedVersion: Int?): Any {\n")
+            b.append("        support.requireGrant($perms.History)\n        val entity = support.loadIfExists(${e.fqn}::class.java, $type, id) ?: return recreate(id, revision)\n        support.check($perms.History, entity)\n")
+            if ("UPDATE" in e.mutations) {
+                b.append("        support.check($perms.Update, entity)\n        support.checkVersion($type, id, entity.version, expectedVersion)\n")
+                b.append("        val violations = $RT.Violations()\n        val before = ${s}Snapshot.of(entity)\n        val previous = support.snapshot(entity)\n")
+                b.append("        support.restore(${e.fqn}::class.java, entity, revision, listOf<String>(${e.fields.filter { it.input }.joinToString { "\"${it.name}\"" }}))\n        val changed = before.changedFields(entity)\n")
+                for (f in restricted) b.append("        if (\"${f.name}\" in changed) support.check($perms.Fields.${f.name.replaceFirstChar { it.uppercase() }}.Write, entity)\n")
+                b.append("        support.check($perms.Update, entity)\n$rulesCall$checkRefs        support.requireValid(violations)\n")
+                if (baseHooks != null) b.append("        $baseHooks.beforeUpdate(entity, before)\n")
+                if (e.templated != null) b.append("        templates.updated(entity, changed)\n")
+                b.append("        support.flush()\n        support.updated(entity, previous)\n")
+                if (baseHooks != null) b.append("        $baseHooks.afterUpdate(entity, before)\n")
+                b.append("        return entity\n    }\n\n")
+            } else b.append("        throw $AN.ValidationFailedException(listOf($AN.Violation(listOf(\"id\"), \"restore.exists\", \"the record is not deleted\")))\n    }\n\n")
+            b.append("    private fun recreate(id: java.util.UUID, revision: Long): Any {\n")
+            if ("CREATE" in e.mutations) {
+                b.append("        support.requireGrant($perms.Create)\n        val violations = $RT.Violations()\n        val entity = support.recreate(${e.fqn}::class.java, id, revision)\n")
+                b.append("        support.check($perms.History, entity)\n        support.check($perms.Create, entity)\n")
+                for (f in restricted) b.append("        support.check($perms.Fields.${f.name.replaceFirstChar { it.uppercase() }}.Write, entity)\n")
+                b.append("$rulesCall$checkRefs        support.requireValid(violations)\n")
+                if (baseHooks != null) b.append("        $baseHooks.beforeCreate(entity)\n")
+                b.append("        support.persist(entity)\n")
+                if (baseHooks != null) b.append("        $baseHooks.afterCreate(entity)\n")
+                b.append("        return entity\n    }\n\n")
+            } else b.append("        throw $AN.NotFoundException($type, id)\n    }\n\n")
+        }
         if (e.bulk) {
             b.append("    override fun bulkUpdate(items: List<$RT.BulkItemRef>, args: Map<String, Any?>): Any {\n")
             b.append("        support.requireGrant($perms.Update)\n        support.checkBulkSize(items)\n        val violations = $RT.Violations()\n        val input = ${s}Inputs.decodeUpdate(args, violations)\n        support.requireValid(violations)\n")
@@ -406,7 +433,28 @@ object Generator {
 
     private class Walker(val json: Map<String, JsonModel>) {
         private var counter = 0
-        val b = StringBuilder()
+        private val trees = LinkedHashMap<String, String>()
+        var b = StringBuilder()
+            private set
+
+        /** A type that contains itself is walked by a function that calls itself; writes the functions asked for so far. */
+        fun treeFunctions(): String {
+            val out = StringBuilder()
+            var done = 0
+            while (done < trees.size) {
+                val (fqn, name) = trees.entries.elementAt(done++).toPair()
+                b = StringBuilder()
+                body(json.getValue(fqn), "node", "path")
+                out.append("\n    private fun $name(node: $fqn, path: List<String>, out: MutableList<$RT.ReferenceUse>) {\n$b    }\n")
+            }
+            return out.toString()
+        }
+
+        private fun nested(t: TypeRef, m: JsonModel, value: String, path: String) {
+            if (!JsonModel.recursive(t.fqn, json)) return body(m, value, path)
+            val name = trees.getOrPut(t.fqn) { "tree${trees.size}" }
+            b.append("        $name($value, $path, out)\n")
+        }
 
         /** Emits code that reports the ids found in the value [expr] of type [t] at [path] (a Kotlin expression of type List<String>). */
         fun walk(t: TypeRef, expr: String, path: String) {
@@ -417,9 +465,9 @@ object Generator {
             b.append(if (t.nullable) "        $expr?.let { $value ->\n" else "        run { val $value = $expr\n")
             if (t.list) {
                 b.append("        $value.forEachIndexed { i$n, item$n ->\n")
-                body(m, "item$n", "$path + i$n.toString()")
+                nested(t, m, "item$n", "$path + i$n.toString()")
                 b.append("        }\n")
-            } else body(m, value, path)
+            } else nested(t, m, value, path)
             b.append("        }\n")
         }
 
@@ -453,7 +501,8 @@ object Generator {
         if (fields.isEmpty()) return ""
         val w = Walker(json)
         for (f in fields) w.walk(f.type, "e.${f.name}", "listOf(\"${f.name}\")")
-        return "object ${s}References {\n    fun collect(e: ${e.fqn}): List<$RT.ReferenceUse> {\n        val out = ArrayList<$RT.ReferenceUse>()\n${w.b}        return out\n    }\n}\n\n"
+        val body = w.b
+        return "object ${s}References {\n    fun collect(e: ${e.fqn}): List<$RT.ReferenceUse> {\n        val out = ArrayList<$RT.ReferenceUse>()\n${body}        return out\n    }\n${w.treeFunctions()}}\n\n"
     }
 
     // ---- json classes

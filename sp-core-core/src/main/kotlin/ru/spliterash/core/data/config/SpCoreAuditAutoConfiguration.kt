@@ -15,7 +15,6 @@ import ru.spliterash.core.data.audit.SpCoreRevision
 import ru.spliterash.core.data.audit.SpCoreRevisionListener
 import ru.spliterash.core.data.concurrency.ConstraintViolationResolver
 import ru.spliterash.core.data.concurrency.ForeignKeyViolationResolver
-import ru.spliterash.core.data.concurrency.MutationTransaction
 import ru.spliterash.core.data.concurrency.ReferenceFinder
 import ru.spliterash.core.data.read.ReadTransactions
 
@@ -47,11 +46,10 @@ class SpCoreAuditAutoConfiguration {
     @ConditionalOnBean(EntityManagerFactory::class)
     @ConditionalOnMissingBean
     fun spCoreHistoryRestore(
-        mutations: MutationTransaction,
         entityManager: EntityManager,
         entityManagerFactory: EntityManagerFactory,
         properties: SpCoreProperties,
-    ) = HistoryRestore(mutations, entityManager, entityManagerFactory, properties)
+    ) = HistoryRestore(entityManager, entityManagerFactory, properties)
 
     companion object {
         /** Static: adds the revision entity to whatever the application scans, whichever way it scans. */

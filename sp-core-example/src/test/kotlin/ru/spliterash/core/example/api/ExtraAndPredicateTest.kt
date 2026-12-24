@@ -67,11 +67,8 @@ class ExtraAndPredicateTest : ApiTest() {
         }
         val (_, bargain) = account("bargain")
 
-        // SQL CriteriaCompiler path (list + single read)
-        val list = bargain.execute("{ parcels { nodes { id code } } }")
-        @Suppress("UNCHECKED_CAST")
-        val ids = (list.get("parcels.nodes") as List<Map<String, Any?>>).map { it["id"] as String }
-        assertThat(ids).containsExactly(euOpen)
+        // A filter cannot promise what code decides, so the list is refused; a single read runs the predicate as SQL.
+        assertThat(bargain.execute("{ parcels { nodes { id code } } }").classification).isEqualTo("FORBIDDEN")
         assertThat(bargain.execute("{ parcel(id: \"$euOpen\") { code } }").get("parcel.code")).isEqualTo("p1")
         assertThat(bargain.execute("{ parcel(id: \"$usOpen\") { code } }").get("parcel")).isNull()
         assertThat(bargain.execute("{ parcel(id: \"$euClosed\") { code } }").get("parcel")).isNull()

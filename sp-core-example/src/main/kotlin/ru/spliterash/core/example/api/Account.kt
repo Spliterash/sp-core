@@ -10,7 +10,7 @@ import ru.spliterash.core.data.entity.BaseEntity
 
 /** The id of an account is the `sub` of its token; `mail` is closed: it is read through `fields.mail.read`. */
 @Entity
-@Api(mutations = [ApiMutation.CREATE, ApiMutation.UPDATE], subscribe = true)
+@Api(mutations = [ApiMutation.CREATE, ApiMutation.UPDATE], subscribe = true, principal = true)
 class Account : BaseEntity() {
     @Input
     @Searchable

@@ -11,7 +11,7 @@ class SecurityTest : ApiTest() {
     // ---- rows
 
     @Test
-    fun `a list holds only the rows the read condition allows, the total and the cursors count only them`() {
+    fun `the own records are read through the connection of the account, which needs no id`() {
         val (me, user) = account("default")
         seed {
             val mine = newAccount("me", id = me)
@@ -19,16 +19,40 @@ class SecurityTest : ApiTest() {
             repeat(3) { newSetting(mine, "s$it") }
             repeat(2) { newSetting(other, "o$it") }
         }
-        val first = user.execute("{ accountSettings(first: 2, orderBy: [{ name: ASC }]) { totalCount nodes { name } pageInfo { endCursor hasNextPage } } }")
+        val first = user.execute("{ accountOwnSettings(first: 2, orderBy: [{ name: ASC }]) { totalCount nodes { name } pageInfo { endCursor hasNextPage } } }")
         assertThat(first.errors).isEmpty()
-        assertThat(first.get("accountSettings.totalCount")).isEqualTo(3)
-        assertThat((0..1).map { first.get("accountSettings.nodes.$it.name") }).containsExactly("s0", "s1")
-        val cursor = first.get("accountSettings.pageInfo.endCursor") as String
-        val second = user.execute("{ accountSettings(first: 2, after: \"$cursor\", orderBy: [{ name: ASC }]) { nodes { name } pageInfo { hasNextPage } } }")
-        assertThat(second.get("accountSettings.nodes.0.name")).isEqualTo("s2")
-        assertThat(second.get("accountSettings.nodes.1")).isNull()
-        assertThat(second.get("accountSettings.pageInfo.hasNextPage")).isEqualTo(false)
-        assertThat(user.execute("{ accountSettings(limit: 10, offset: 2) { nodes { name } } }").get("accountSettings.nodes.1")).isNull()
+        assertThat(first.get("accountOwnSettings.totalCount")).isEqualTo(3)
+        assertThat((0..1).map { first.get("accountOwnSettings.nodes.$it.name") }).containsExactly("s0", "s1")
+        val cursor = first.get("accountOwnSettings.pageInfo.endCursor") as String
+        val second = user.execute("{ accountOwnSettings(first: 2, after: \"$cursor\", orderBy: [{ name: ASC }]) { nodes { name } pageInfo { hasNextPage } } }")
+        assertThat(second.get("accountOwnSettings.nodes.0.name")).isEqualTo("s2")
+        assertThat(second.get("accountOwnSettings.pageInfo.hasNextPage")).isEqualTo(false)
+        assertThat(user.execute("{ accountOwnSettings(accountId: \"$me\") { totalCount } }").get("accountOwnSettings.totalCount")).isEqualTo(3)
+        assertThat(user.execute("{ account(id: \"$me\") { ownSettings { totalCount } } }").get("account.ownSettings.totalCount")).isEqualTo(3)
+        assertThat(anonymous.execute("{ accountBanRecords { totalCount } }").classification).describedAs("nobody has no account").isEqualTo("UNAUTHORIZED")
+    }
+
+    @Test
+    fun `a list is whole or refused, a filter that keeps to the readable records opens it`() {
+        val (me, user) = account("default")
+        val other = seed { newAccount("me", id = me).also { newBan(it, "mine"); newBan(it, "expired", active = false) }; newAccount("other").also { newBan(it, "foreign") } }
+        fun bans(filter: String) = user.execute("{ accountBans(filter: $filter) { totalCount nodes { reason } } }")
+
+        val refused = user.execute("{ accountBans { totalCount } }")
+        assertThat(refused.classification).isEqualTo("FORBIDDEN")
+        assertThat(refused.extension("permission")).isEqualTo("AccountBan.read")
+        assertThat(refused.errors.single()["message"].toString()).contains("account.id", "active")
+        val mine = "account: { id: { eq: \"$me\" } }"
+        val open = bans("{ $mine, active: { eq: true } }")
+        assertThat(open.errors).isEmpty()
+        assertThat(open.get("accountBans.totalCount")).isEqualTo(1)
+        assertThat(bans("{ and: [{ $mine }, { active: { eq: true } }], reason: { like: \"zzz\" } }").get("accountBans.totalCount")).isEqualTo(0)
+        for (wide in listOf("{ $mine }", "{ or: [{ $mine, active: { eq: true } }, { reason: { eq: \"foreign\" } }] }", "{ not: { $mine, active: { eq: true } } }",
+            "{ account: { id: { in: [\"$me\", \"${id(other)}\"] } }, active: { eq: true } }")) {
+            assertThat(bans(wide).classification).describedAs(wide).isEqualTo("FORBIDDEN")
+        }
+        assertThat(user.execute("{ account(id: \"$me\") { banRecords { totalCount } } }").classification).describedAs("a relation follows the same rule").isEqualTo("FORBIDDEN")
+        assertThat(user.execute("{ account(id: \"$me\") { banRecords(filter: { active: { eq: true } }) { totalCount } } }").get("account.banRecords.totalCount")).isEqualTo(1)
     }
 
     @Test
@@ -47,14 +71,15 @@ class SecurityTest : ApiTest() {
     // ---- relations
 
     @Test
-    fun `the settings of an account through a relation are empty for a stranger, and the copy in Query needs the relation grant`() {
+    fun `the settings of an account through a relation are refused to a stranger, and the copy in Query needs the relation grant`() {
         val (me, user) = account("default")
         val other = seed { newAccount("me", id = me); newAccount("other").also { newSetting(it, "private") } }
         val own = user.execute("{ account(id: \"${id(other)}\") { nickname ownSettings { totalCount } } }")
-        assertThat(own.errors).isEmpty()
-        assertThat(own.get("account.ownSettings.totalCount")).isEqualTo(0)
+        assertThat(own.classification).isEqualTo("FORBIDDEN")
+        assertThat(own.get("account.nickname")).describedAs("the refusal stays inside the relation").isEqualTo("other")
+        assertThat(own.get("account.ownSettings")).isNull()
         assertThat(graphql.execute("{ account(id: \"${id(other)}\") { ownSettings { totalCount } } }").get("account.ownSettings.totalCount")).isEqualTo(1)
-        assertThat(user.execute("{ accountOwnSettings(accountId: \"${id(other)}\") { totalCount } }").get("accountOwnSettings.totalCount")).isEqualTo(0)
+        assertThat(user.execute("{ accountOwnSettings(accountId: \"${id(other)}\") { totalCount } }").classification).isEqualTo("FORBIDDEN")
         val denied = anonymous.execute("{ accountOwnSettings(accountId: \"${id(other)}\") { totalCount } }")
         assertThat(denied.classification).isEqualTo("UNAUTHORIZED")
         assertThat(denied.extension("permission")).isEqualTo("Account.relations.ownSettings")
@@ -190,10 +215,13 @@ class SecurityTest : ApiTest() {
     }
 
     @Test
-    fun `a subscription needs its grant to open and delivers only the changes of rows the subscriber may read`() {
+    fun `a subscription needs its grant and a filter that keeps to the readable records`() {
         val me = UUID.randomUUID()
         val (mine, other) = seed { newAccount("me", id = me) to newAccount("other") }
-        val flux = asPrincipal(me, setOf("default")) { guard.changes(AccountSettingPermissions.Subscriptions.AccountSettingChanged, AccountSetting::class.java) }
+        val permission = AccountSettingPermissions.Subscriptions.AccountSettingChanged
+        org.assertj.core.api.Assertions.assertThatThrownBy { asPrincipal(me, setOf("default")) { guard.changes(permission, AccountSetting::class.java) } }
+            .isInstanceOf(ru.spliterash.core.security.policy.PermissionDeniedException::class.java).hasMessageContaining("account.id")
+        val flux = asPrincipal(me, setOf("default")) { guard.changes(permission, AccountSetting::class.java, mapOf("account" to mapOf("id" to mapOf("eq" to me.toString())))) }
         val received = java.util.concurrent.CopyOnWriteArrayList<String>()
         val subscription = flux.subscribe { received += it.name }
         try {

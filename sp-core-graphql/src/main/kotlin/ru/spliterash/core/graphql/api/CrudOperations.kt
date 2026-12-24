@@ -12,5 +12,8 @@ interface CrudOperations<E : Any> {
 
     fun delete(id: UUID, expectedVersion: Int?, args: Map<String, Any?> = emptyMap()): Any = throw UnsupportedOperationException("delete is not enabled for ${descriptor.name}")
 
+    /** Puts the record back to how it was in [revision]; a deleted one is created again with the same id. */
+    fun restore(id: UUID, revision: Long, expectedVersion: Int?): Any = throw UnsupportedOperationException("restore is not enabled for ${descriptor.name}")
+
     fun bulkUpdate(items: List<BulkItemRef>, args: Map<String, Any?>): Any = throw UnsupportedOperationException("bulk update is not enabled for ${descriptor.name}")
 }

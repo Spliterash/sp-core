@@ -34,12 +34,14 @@ internal object ApiSchemaBuilder {
                 claim("Attach${e.name}Input", "the attach input of ${e.className}")
                 claim("Detach${e.name}Input", "the detach input of ${e.className}")
             }
+            if ("RESTORE" in e.mutations) claim("Restore${e.name}Input", "the restore input of ${e.className}")
             if (e.bulk) claim("BulkUpdate${e.name}Input", "the bulk update input of ${e.className}")
             if (e.bulk && e.templated != null) claim("BulkRevert${e.name}ToTemplateInput", "the bulk revert input of ${e.className}")
         }
         for (a in model.actions) actionInputName(a)?.let { claim(it, "the input of the action ${a.owner}.${a.function}") }
         model.enums.forEach { claim(it.name, it.className) }
         model.errors.forEach { claim(it.type, it.className) }
+        model.entities.filter { it.principal }.takeIf { it.size > 1 }?.let { problems += "@Api(principal = true) marks the one entity of the caller, but it is on ${it.joinToString { e -> e.className }}" }
         if (problems.isNotEmpty()) throw SpCoreAnalysisException(problems.joinToString("\n"))
 
         val out = StringBuilder()
@@ -137,7 +139,9 @@ internal object ApiSchemaBuilder {
         |type ReferenceGroup {
         |  type: String!
         |  field: String!
+        |  "All references of the group, also the ones that are not in ids"
         |  count: Int!
+        |  "One page of the ids, ordered; null when the caller may not read the type"
         |  ids: [ID!]
         |}
         |
@@ -405,10 +409,14 @@ internal object ApiSchemaBuilder {
         |
         """.trimMargin() + "\n"
 
-    /** The subscriptions of the entities marked `subscribe` (`on<Entity>`) plus any custom `@ApiSubscription` fields. */
+    /** The id of the parent in a root copy of a connection; the caller's own record is the default where the parent is the entity of the caller. */
+    private fun parentArg(c: ConnM, model: ApiModel) = "${lower(c.parent)}Id: ID" + if (model.entity(c.parent)?.principal == true) "" else "!"
+
+    /** The subscriptions of the entities marked `subscribe` (`on<Entity>`, and `on<Parent><Connection>` for the children of one record) plus any custom `@ApiSubscription` fields. */
     private fun subscription(model: ApiModel): String {
-        val generated = model.entities.filter { it.subscribe }.sortedBy { it.name }.map { e ->
-            "  on${e.name}(filter: ${e.name}Filter, kinds: [ChangeKind!]): ${e.name}Event!\n"
+        val generated = model.entities.filter { it.subscribe }.sortedBy { it.name }.flatMap { e ->
+            listOf("  on${e.name}(filter: ${e.name}Filter, kinds: [ChangeKind!]): ${e.name}Event!\n") + model.connections.filter { it.child == e.name && it.function == null }
+                .map { c -> "  on${c.parent}${upper(c.name)}(${parentArg(c, model)}, filter: ${e.name}Filter, kinds: [ChangeKind!]): ${e.name}Event!\n" }.sorted()
         }
         val custom = model.subscriptions.sortedBy { it.name }.map { "  ${it.name}: ${it.entity}!\n" }
         val lines = generated + custom
@@ -424,10 +432,10 @@ internal object ApiSchemaBuilder {
             if (e.audited) b.append("  ${lower(e.name)}History(id: ID, offset: Int, limit: Int): [${e.name}HistoryEntry!]!\n")
         }
         for (c in model.connections) {
-            b.append("  ${lower(c.parent)}${upper(c.name)}(${lower(c.parent)}Id: ID!, ${connectionArgs(c.child)}): ${c.child}Connection!\n")
+            b.append("  ${lower(c.parent)}${upper(c.name)}(${parentArg(c, model)}, ${connectionArgs(c.child)}): ${c.child}Connection!\n")
         }
         b.append("  me: Me!\n")
-        if (model.entities.isNotEmpty()) b.append("  whereUsed(type: EntityType!, id: ID!): [ReferenceGroup!]!\n")
+        if (model.entities.isNotEmpty()) b.append("  whereUsed(type: EntityType!, id: ID!, offset: Int, limit: Int): [ReferenceGroup!]!\n")
         val searchable = model.entities.filter { it.searchable.isNotEmpty() }.map { it.name }.sorted()
         if (searchable.isNotEmpty()) b.append("  search(query: String!, types: [SearchableType!], first: Int = 20): [SearchHit!]!\n")
         b.append("}\n\n")
@@ -479,6 +487,10 @@ internal object ApiSchemaBuilder {
                 members.forEach { b.append(it.second) }
                 b.append("}\n\n")
             }
+            if ("RESTORE" in e.mutations) {
+                fields.append("  restore${e.name}(input: Restore${e.name}Input!): ${e.name}!\n")
+                b.append("input Restore${e.name}Input {\n  expectedVersion: Int\n  id: ID!\n  revision: Long!\n}\n\n")
+            }
             e.meta?.takeIf { it.mutations }?.let { m ->
                 val holderId = holderIdOf(m)
                 fields.append("  attach${e.name}(input: Attach${e.name}Input!): ${e.name}!\n")
@@ -510,6 +522,10 @@ internal object ApiSchemaBuilder {
             val members = (if (a.entity != null) listOf("id: ID!", "expectedVersion: Int") else emptyList()) +
                 if (a.entity != null && direct != null) jsonInputFields(model.json.first { it.name == direct.name }) else a.params.map { (n, t) -> n + ": " + typeIn(t, false) }
             b.append("input $inputName {\n").append(members.sorted().joinToString("") { "  $it\n" }).append("}\n\n")
+        }
+        if (model.restorable) {
+            fields.append("  ${EntryPoints.ROLLBACK}(input: RollbackChangeGroupInput!): ChangeGroupRollback!\n")
+            b.append("input RollbackChangeGroupInput {\n  changeGroupId: ID!\n}\n\ntype ChangeGroupRollback {\n  \"how many records were put back, deleted or created again\"\n  affected: Int!\n}\n\n")
         }
         if (model.entities.any { "UPDATE" in it.mutations || "DELETE" in it.mutations || it.bulk }) {
             fields.append("  cancelScheduledOperation(input: CancelScheduledOperationInput!): CancelScheduledOperationResult!\n")

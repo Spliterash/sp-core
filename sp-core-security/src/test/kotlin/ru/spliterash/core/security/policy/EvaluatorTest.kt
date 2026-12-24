@@ -65,4 +65,36 @@ class EvaluatorTest {
         assertEquals(Tri.TRUE, eval(Or(listOf(yes, unknown)), e))
         assertEquals(Tri.UNKNOWN, eval(Or(listOf(no, unknown)), e))
     }
+
+    private fun follows(node: Node, values: Map<List<String>, Set<Any?>> = emptyMap(), parent: TOwner? = null, account: UUID? = null) =
+        Evaluator.follows(node, RowFacts(values, parent?.let { "parent" }, parent), EvalContext(account, t0, TAccessor))
+
+    @Test
+    fun `a condition follows from a filter only when every value it leaves satisfies it`() {
+        val open = In(path("state", type = ValueType.ENUM), listOf(C.enum("NEW"), C.enum("ACTIVE")))
+        val state = listOf("state")
+        assertEquals(true, follows(open, mapOf(state to setOf("NEW", "ACTIVE"))))
+        assertEquals(false, follows(open, mapOf(state to setOf("NEW", "BANNED"))))
+        assertEquals(false, follows(open))
+        assertEquals(false, follows(Not(open)))
+        assertEquals(true, follows(Not(open), mapOf(state to setOf("BANNED"))))
+        assertEquals(false, follows(Not(open), mapOf(state to setOf(null))), "null is neither in the list nor out of it")
+        assertEquals(true, follows(IsNull(path("name"), false), mapOf(listOf("name") to setOf(null))))
+        val active = cmp(CmpOp.EQ, path("active", type = ValueType.BOOLEAN), C.bool(true))
+        assertEquals(true, follows(Or(listOf(open, active)), mapOf(listOf("active") to setOf(true))))
+        assertEquals(false, follows(And(listOf(open, active)), mapOf(listOf("active") to setOf(true))))
+    }
+
+    @Test
+    fun `a condition on the parent follows from the parent, one on the row itself does not`() {
+        val me = UUID.randomUUID()
+        val mine = cmp(CmpOp.EQ, path("parent", "id", type = ValueType.ID), C.me)
+        assertEquals(true, follows(mine, mapOf(listOf("parent", "id") to setOf(me)), account = me))
+        assertEquals(false, follows(mine, mapOf(listOf("parent", "id") to setOf(me)), account = null))
+        assertEquals(false, follows(mine, parent = owner(), account = me))
+        val named = cmp(CmpOp.EQ, path("parent", "name"), C.str("a"))
+        assertEquals(true, follows(named, parent = owner(name = "a")))
+        assertEquals(false, follows(cmp(CmpOp.EQ, path("name"), C.str("a")), parent = owner(name = "a")))
+        assertEquals(true, follows(cmp(CmpOp.EQ, path("parent", "parent", "id", type = ValueType.ID), C.me), parent = owner(parent = owner(id = me)), account = me))
+    }
 }

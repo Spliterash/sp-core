@@ -206,6 +206,11 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
         val mutations = api?.enumNames("mutations").orEmpty()
         val bulk = api?.boolean("bulk") ?: false
         if (bulk && "UPDATE" !in mutations) fail(fqn, "@Api(bulk = true) needs ApiMutation.UPDATE")
+        if ("RESTORE" in mutations) {
+            if (!c.hasAnnotation("org.hibernate.envers.Audited")) fail(fqn, "ApiMutation.RESTORE needs a history: mark the entity @Audited")
+            if ("CREATE" !in mutations && "UPDATE" !in mutations) fail(fqn, "ApiMutation.RESTORE updates a record or creates a deleted one again: it needs ApiMutation.UPDATE or CREATE")
+            listOf("CreateHooks", "UpdateHooks").firstNotNullOfOrNull { implementor(P + it, fqn) }?.let { fail(fqn, "ApiMutation.RESTORE has no input to give to ${it.qualifiedName!!.asString()}: use CrudHooks") }
+        }
         checkInputs(fqn, c)
         val templatedAnnotation = c.hasAnnotation(P + "Templated")
         if (templatedAnnotation && api == null) fail(fqn, "@Templated belongs on an @Api entity")
@@ -243,6 +248,7 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
             meta = meta,
             templated = linkProperty?.let { TemplatedModel(it.simpleName.asString(), emptyList()) },
             subscribe = api?.boolean("subscribe") ?: false,
+            principal = api?.boolean("principal") ?: false,
         )
     }
 
@@ -302,6 +308,7 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
             val entity = byFqn[entityFqn] ?: fail(fqn, "@ApiExtra($entityFqn): not an @Api entity")
             val mutations = ann.enumNames("mutations").distinct()
             if (mutations.isEmpty()) fail(fqn, "@ApiExtra needs at least one mutation")
+            if ("RESTORE" in mutations) fail(fqn, "@ApiExtra does not apply to ApiMutation.RESTORE, its input is fixed")
             for (m in mutations) {
                 if (m !in entity.mutations) fail(fqn, "@ApiExtra targets $m on ${entity.name}, which does not enable ApiMutation.$m")
                 seen.put(entityFqn to m, fqn)?.let { prev -> fail(fqn, "duplicate @ApiExtra for ${entity.name}.$m (already declared by $prev)") }
@@ -582,6 +589,7 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
     private fun references(entities: List<EntityModel>, all: List<KSClassDeclaration>): List<ReferenceModel> {
         val result = ArrayList<ReferenceModel>()
         for (e in entities) for (f in e.fields) {
+            if (f.input) requireReferences(f.type, emptySet())
             if (f.type.kind == Kind.ENTITY && !f.type.list) result += ReferenceModel(e.name, f.name, f.type.name, "FK", null, false, f.fkName)
             collectJson(f.type, emptyList(), emptyList()) { target, path, acyclic ->
                 result += ReferenceModel(e.name, f.name, target, "JSON", path, acyclic, null)
@@ -604,12 +612,23 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
     private fun KSClassDeclaration.persistentPropertiesLenient(): List<KSPropertyDeclaration> =
         getDeclaredProperties().filter { it.hasBackingField }.toList()
 
+    /** An id a client writes into JSON must say what it refers to: no foreign key would notice that the target is gone. */
+    private fun requireReferences(t: TypeRef, seen: Set<String>) {
+        if (t.fqn in seen) return
+        val model = json[t.fqn] ?: return
+        for (m in listOf(model) + model.subtypes.mapNotNull { json[it.fqn] }) for (f in m.fields) {
+            if (f.type.kind == Kind.ID && f.refTarget == null) fail("${m.fqn}.${f.name}", "an id inside an @Input JSON value needs @EntityReference(Target::class)")
+            requireReferences(f.type, seen + t.fqn)
+        }
+    }
+
     /** Walks a JSON type and reports every id that refers to an entity, with the JSON path to it. */
     private fun collectJson(t: TypeRef, hops: List<String>, seen: List<String>, report: (String, String, Boolean) -> Unit) {
         if (t.kind != Kind.OBJECT && t.kind != Kind.POLY) return
-        val base = if (t.list) hops + "[*]" else hops
         val model = json[t.fqn] ?: return
         if (t.fqn in seen) return
+        // A type that contains itself is searched at any depth.
+        val base = hops + listOfNotNull(if (t.list) "[*]" else null, if (JsonModel.recursive(t.fqn, json)) ".**" else null)
         if (model.poly) {
             for (s in model.subtypes) {
                 val sub = json[s.fqn] ?: continue

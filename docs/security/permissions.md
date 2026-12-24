@@ -10,9 +10,9 @@ custom operation:
 
 | Key | Meaning |
 | --- | --- |
-| `Type.read` / `Type.list` / `Type.subscribe` | read one row / list rows / subscribe to `on<Type>` (`list` cannot depend on a row; the condition of `subscribe` selects the changes) |
+| `Type.read` / `Type.list` / `Type.subscribe` | read one row / list rows / subscribe to `on<Type>` (`list` cannot depend on a row; how conditions of `read` and `subscribe` apply to many rows is under [Conditions](#conditions)) |
 | `Type.create` / `update` / `delete` | the mutations (`delete` is also checked per row) |
-| `Type.history` | the Envers history of an `@Audited` entity (`<type>.history`, `<type>History`, `<connection>History`) |
+| `Type.history` | the Envers history of an `@Audited` entity (`<type>.history`, `<type>History`, `<connection>History`); `restore<Type>` needs it and `update` or `create` |
 | `Type.relations.<field>` | a `@Connection(..., restricted = true)` connection (unconditional; public connections use `Child.read`) |
 | `Type.queries.<name>`, `Type.subscriptions.<name>` | `@ApiQuery` / `@ApiSubscription` handlers (unconditional); on a function `@ApiQuery` is checked before the function runs, on a class it only declares the permission |
 | `Type.actions.<fn>` | an `@Action` method of the entity |
@@ -74,8 +74,10 @@ not (deletedAt is not null)
 * operators: `== != < <= > >=`, `in [...]`, `is null`, `is not null`, `and`, `or`, `not`, parentheses;
 * the path and the types of both sides are checked against the entity model when the project is built;
 * evaluation is three-valued (a null in the path makes a comparison *unknown*, and unknown denies);
-* the same condition is evaluated in memory (a row already loaded) and compiled to SQL through `CriteriaBuilder` (a list, a search,
-  a connection). A test runs both over the same rows on PostgreSQL and requires the same answer.
+* a condition never shortens a list: a list, a connection or a subscription is allowed only when the condition follows from its filter or
+  parent, see [querying](../api/querying.md);
+* the same condition is evaluated in memory (a row already loaded) and compiled to SQL through `CriteriaBuilder` (a record by id, the
+  global search). A test runs both over the same rows on PostgreSQL and requires the same answer.
 
 Runtime values are bound parameters, never inlined into SQL.
 
@@ -104,8 +106,8 @@ build time, and startup fails fast if any referenced predicate bean is missing.
 ## What a denial looks like
 
 An anonymous caller gets `UNAUTHORIZED`, an authenticated one `FORBIDDEN`; `extensions.permission` names the permission.
-A row the caller may not read is simply not there: not in a list, not in a connection, `null` from a reference, and
-`NotFound` from a mutation.
+A single row the caller may not read is simply not there: `null` by id and from a reference, and `NotFound` from a mutation. A list that would hold
+such rows is refused as a whole, and the message names the fields to filter by. The global `search` leaves them out.
 
 `me { id roles permissions { key conditional } }` and `availablePermissions` tell a front end what the caller can do; they are computed by the same policy.
 

@@ -720,6 +720,22 @@ class ShopTemplateTest : ApiTest() {
         assertThat(scalar("select count(*) from shop_tier where level in (21, 25)")).isZero()
     }
 
+    @Test
+    fun `rolling back a group that changed the template instance is refused and changes nothing`() {
+        val id = repeat(shop(), 1, 5, 4)
+        fun refused() {
+            val group = text("select change_group_id::text from history.revinfo order by rev desc limit 1")
+            val result = graphql.execute("mutation { rollbackChangeGroup(input: { changeGroupId: \"$group\" }) { __typename ... on BulkFailed { items { id } } } }")
+            assertThat(result.expectMember("BulkFailed", "rollbackChangeGroup")["items"]).isEqualTo(listOf(mapOf("id" to id)))
+        }
+        applied(id)
+        refused()
+        assertThat(tiers()).isEqualTo(2)
+        graphql.execute("mutation { deleteShopTier(input: { id: \"${tierId(5)}\" }) { __typename } }").expectMember("Deleted", "deleteShopTier")
+        refused()
+        assertThat(tiers()).isEqualTo(1)
+    }
+
     // metrics
 
     @Test

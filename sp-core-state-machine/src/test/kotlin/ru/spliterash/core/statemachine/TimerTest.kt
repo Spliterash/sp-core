@@ -42,6 +42,7 @@ class TimerTest {
     @Autowired lateinit var em: EntityManager
     @Autowired lateinit var orders: OrderMachine
     @Autowired lateinit var arenas: ArenaMachine
+    @Autowired lateinit var doors: DoorMachine
     @Autowired lateinit var deliveries: Deliveries
     @Autowired lateinit var clock: MutableClock
     @Autowired lateinit var tasks: ScheduledTasks
@@ -292,5 +293,25 @@ class TimerTest {
         clock.advance(Duration.ofMinutes(5))
         tasks.runDue()
         assertThat(order(id).state).isEqualTo(TIMEOUT_CANCEL)
+    }
+
+    @Test
+    fun `a timer set while the task of an earlier state is ending is not lost`() {
+        val id = tx.execute { Door().also { em.persist(it) }.id }!!
+        tx.executeWithoutResult { stateTimers.enter("DoorMachine", id, "OPEN", Instant.parse("2026-01-01T00:00:00Z"), clock.instant()) }
+        val timer = tx.execute {
+            em.find(Door::class.java, id, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+            // The task finds the door closed and has nothing to do, but it cannot end before this transaction does.
+            val running = CompletableFuture.runAsync { tasks.runDue(maxIterations = 1) }
+            while (jdbc.queryForObject("select picked from scheduled_tasks", Boolean::class.java) != true) Thread.sleep(20)
+            Thread.sleep(300)
+            doors.fire(id, Open)
+            running
+        }!!
+        timer.get(10, TimeUnit.SECONDS)
+        assertThat((timers().single()["execution_time"] as java.sql.Timestamp).toInstant()).isEqualTo(clock.instant().plusSeconds(60))
+        clock.advance(Duration.ofSeconds(61))
+        tasks.runDue()
+        assertThat(tx.execute { em.find(Door::class.java, id).state }).isEqualTo(DoorState.CLOSED)
     }
 }

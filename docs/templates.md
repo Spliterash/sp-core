@@ -22,7 +22,7 @@ The pieces:
 /** A level of a shop: what the templates `ShopTierRepeat` and `ShopTierExpire` generate. */
 @Entity
 @Audited
-@Api(mutations = [ApiMutation.CREATE, ApiMutation.UPDATE, ApiMutation.DELETE], bulk = true)
+@Api(mutations = [ApiMutation.CREATE, ApiMutation.UPDATE, ApiMutation.DELETE, ApiMutation.RESTORE], bulk = true)
 @Templated
 class ShopTier : BaseEntity() {
     @Input

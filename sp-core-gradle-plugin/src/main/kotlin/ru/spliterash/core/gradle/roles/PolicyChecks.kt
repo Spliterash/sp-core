@@ -42,6 +42,7 @@ internal object PolicyChecks {
                 if (e.bulk) mutations["bulkUpdate${e.name}"] = "${e.name}.update"
             }
             if ("DELETE" in e.mutations) mutations["delete${e.name}"] = "${e.name}.delete"
+            if ("RESTORE" in e.mutations) mutations["restore${e.name}"] = "${e.name}.history"
             if (e.bulk && e.templated != null) mutations["bulkRevert${e.name}ToTemplate"] = "${e.name}.actions.revertToTemplate"
             // A meta is changed with the right to update its holder.
             e.meta?.takeIf { it.mutations }?.let { m -> listOf("attach", "update", "detach").forEach { mutations[it + e.name] = "${m.holder}.update" } }
@@ -49,7 +50,8 @@ internal object PolicyChecks {
         for (a in model.actions) mutations[a.field ?: if (a.entity != null) a.name + a.entity else a.name] = if (a.entity != null) "${a.entity}.actions.${a.name}" else "global.${a.name}"
         for (g in RolePolicyBuilder.BUILTIN_GLOBALS) mutations[g] = "global.$g"
         val subscriptions = model.subscriptions.associate { it.name to "${it.entity}.subscriptions.${it.name}" } +
-            model.entities.filter { it.subscribe }.associate { "on${it.name}" to "${it.name}.subscribe" }
+            model.entities.filter { it.subscribe }.associate { "on${it.name}" to "${it.name}.subscribe" } +
+            model.connections.filter { c -> c.function == null && model.entity(c.child)?.subscribe == true }.associate { "on${it.parent}${it.name.replaceFirstChar { c -> c.uppercase() }}" to "${it.child}.subscribe" }
         val known = model.permissions.map { it.key }.toSet() + RolePolicyBuilder.BUILTIN_GLOBALS.map { "global.$it" }
         val out = ArrayList<String>()
         val types = Parser().parseDocument(graphql.parser.ParserEnvironment.newParserEnvironment().document(schema).parserOptions(graphql.parser.ParserOptions.getDefaultSdlParserOptions()).build()).definitions.filterIsInstance<ObjectTypeDefinition>()

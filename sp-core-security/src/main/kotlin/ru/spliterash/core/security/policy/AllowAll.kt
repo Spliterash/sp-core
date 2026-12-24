@@ -12,7 +12,7 @@ import ru.spliterash.core.security.principal.SecurityPrincipal
 object AllowAll : AccessPolicy {
     override fun principal() = SecurityPrincipal.ANONYMOUS
     override fun evaluableWithoutLoading(permission: Permission) = true
-    override fun ownerPath(permission: Permission): List<String>? = null
+    override fun covers(permission: Permission, facts: RowFacts) = true
     override fun forPrincipal(principal: SecurityPrincipal): AccessPolicy = this
     override fun grant(permission: Permission): Access = Access.Unconditional
     override fun granted(): Map<String, Access> = emptyMap()

@@ -113,4 +113,15 @@ class ReferencesTest : ApiTest() {
         val forbidden = anonymous.execute(whereUsed, mapOf("type" to "Account", "id" to account))
         assertThat(forbidden.classification).isEqualTo("UNAUTHORIZED")
     }
+
+    @Test
+    fun `whereUsed counts every reference and pages through their ids`() {
+        val pack = pack("popular")
+        val ids = seed { newCategory("c").let { c -> (1..25).map { newProduct("p$it", it, c, em.find(RewardPack::class.java, UUID.fromString(pack))).id.toString() } } }
+        fun page(args: String) = (graphql.execute("{ whereUsed(type: RewardPack, id: \"$pack\"$args) { count ids } }").get("whereUsed") as List<*>).single() as Map<*, *>
+        assertThat(page("")["count"]).isEqualTo(25)
+        assertThat(page("")["ids"] as List<*>).hasSize(25)
+        assertThat(page(", limit: 10")["count"]).describedAs("the client sees that the page is not everything").isEqualTo(25)
+        assertThat((0..2).flatMap { page(", limit: 10, offset: ${it * 10}")["ids"] as List<*> }).containsExactlyInAnyOrderElementsOf(ids)
+    }
 }

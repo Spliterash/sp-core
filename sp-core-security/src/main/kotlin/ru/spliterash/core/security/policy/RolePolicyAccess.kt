@@ -30,12 +30,16 @@ class RolePolicyAccess(
         else -> true
     }
 
-    override fun ownerPath(permission: Permission): List<String>? {
-        val condition = (grant(permission) as? Access.Conditional)?.conditions?.singleOrNull() ?: return null
-        return (if (condition is And) condition.items else listOf(condition)).filterIsInstance<Cmp>()
-            .filter { it.op == CmpOp.EQ && VarOperand(Variable.CURRENT_ACCOUNT_ID) in listOf(it.left, it.right) }
-            .firstNotNullOfOrNull { cmp -> listOf(cmp.left, cmp.right).filterIsInstance<PathOperand>().firstOrNull()?.segments }
+    override fun covers(permission: Permission, facts: RowFacts): Boolean {
+        val principal = principal()
+        return when (val access = merged(principal)[permission.key] ?: Access.None) {
+            Access.None -> false
+            Access.Unconditional -> true
+            is Access.Conditional -> context(principal).let { ctx -> access.conditions.any { Evaluator.follows(it, facts, ctx) } }
+        }
     }
+
+    private fun context(principal: SecurityPrincipal) = EvalContext(principal.accountId, clock.instant(), accessor(), principal, predicates)
 
     override fun principal(): SecurityPrincipal = principals()
 
@@ -51,10 +55,7 @@ class RolePolicyAccess(
         return when (val access = merged(principal)[permission.key] ?: Access.None) {
             Access.None -> false
             Access.Unconditional -> true
-            is Access.Conditional -> {
-                val ctx = EvalContext(principal.accountId, clock.instant(), accessor(), principal, predicates)
-                access.conditions.any { Evaluator.allows(it, entity, ctx) }
-            }
+            is Access.Conditional -> context(principal).let { ctx -> access.conditions.any { Evaluator.allows(it, entity, ctx) } }
         }
     }
 

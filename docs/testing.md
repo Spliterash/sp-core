@@ -40,6 +40,8 @@ test with the names of the tasks (`maxIterations`, 100 by default). A task that 
             .hasMessageContaining("VERSION_CONFLICT")
 ```
 
+`harness.subscribe(document)` opens a subscription and returns its events as a `Flux<GraphQlResult>`.
+
 ## Counting SQL
 
 `measureSql { … }` returns the result and the statements Hibernate sent, split into `reads` and `writes`; `assertSql(n) { … }` fails
