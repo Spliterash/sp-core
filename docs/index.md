@@ -11,7 +11,7 @@
 | [API: mutations](api/mutations.md) | CRUD, versions, hooks, actions, access | ready |
 | [API: validation](api/validation.md) | rules, constraint translation, `HasReferences`, JSON references | ready |
 | [API: querying](api/querying.md) | filters, order, keyset and offset pages | ready |
-| [API: loading plan](api/loading.md) | statement counts, limits, introspection | ready |
+| [API: loading plan](api/loading.md) | statement counts, batch loaders (DataLoader, `@BatchMapping`, N+1), limits, introspection | ready |
 | [API: admin operations](api/admin-operations.md) | global search, bulk update, scheduled operations | ready |
 | [Data: entities](data/entities.md), [queries](data/queries.md), [concurrency](data/concurrency.md) | base class, Criteria helpers, locks, counters, upserts, retries | ready |
 | [Data: events](data/events.md) | synchronous events, subscriptions, Redis between instances | ready |

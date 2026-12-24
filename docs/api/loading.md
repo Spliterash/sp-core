@@ -17,6 +17,23 @@ The selection is analysed before the query: to-one references down to `sp-core.g
 window CTE (`totalCount` of relations by one `group by`). Deeper or remaining references go through a DataLoader per type
 (`entity.<Type>`, one `where id in (...)`) inside a `readOnly` transaction, which a read replica can serve.
 
+## Batch loading (N+1)
+
+Nothing has to be registered for the fields of the entities: references, connections, their `totalCount`, metas and `history` get a
+batch loader (`BatchLoaderRegistry`, a `DataLoader` per request) at startup.
+
+A handwritten field that reads the database is a `@BatchMapping`: it takes the whole page of parents and runs one query for all of them.
+
+```kotlin
+@BatchMapping(typeName = "Match", field = "rankedMatch")
+@Transactional(readOnly = true)
+fun rankedMatch(matches: List<Match>): Map<Match, RankedMatch?>
+```
+
+A `@SchemaMapping` runs once per row, so it is only for values computed from the row itself. A field with arguments cannot be a
+`@BatchMapping`: register a loader with `BatchLoaderRegistry` and call `env.getDataLoader(...)` in the `@SchemaMapping`. Check a list
+with `measureSql { }`: one row and fifty rows must take the same number of statements.
+
 ## Limits
 
 `sp-core.graphql.max-depth` (12) and `max-complexity` (20000) are checked before any data fetcher runs. The cost of a field is 1,
