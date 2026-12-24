@@ -3,10 +3,10 @@
 Kotlin/Spring Boot framework core. Version 2 is a rewrite on Spring Boot 4, Hibernate 7, Jackson 3 and Java 21 bytecode
 (built on JDK 25), with a two-step build pipeline that derives the GraphQL error contract from the code.
 
-[![Maven Central](https://img.shields.io/badge/maven--central-io.github.spliterash.spcore-lightgrey)](https://central.sonatype.com/namespace/io.github.spliterash)
+[![AI Slop Inside](https://sladge.net/badge.svg)](https://sladge.net)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-> Status: `0.1.0-SNAPSHOT`, not released yet. Badges are placeholders until the first release.
+> Status: `0.1.0-SNAPSHOT`, not released yet.
 
 ## What is here
 
