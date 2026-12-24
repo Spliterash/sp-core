@@ -97,6 +97,16 @@ abstract class UpsertContract : DataTest() {
     }
 
     @Test
+    fun `insertOrAdd adds to existing rows, creates the missing ones and stores JSON`() {
+        fun row(slot: String, hits: Int) = gate("$slot-$name").also { it.hits = hits; it.tags = mapOf("map" to "dust") }
+        tx.executeWithoutResult { upserts.insertOrAdd(listOf(row("a", 2), row("b", 3)), listOf("slot"), Gate::hits) }
+        tx.executeWithoutResult { upserts.insertOrAdd(listOf(row("a", 5), row("c", 1)), listOf("slot"), Gate::hits) }
+        val hits = { slot: String -> jdbc.queryForObject("select hits from gate where slot = ?", Int::class.java, "$slot-$name") }
+        assertThat(listOf(hits("a"), hits("b"), hits("c"))).containsExactly(7, 3, 1)
+        assertThat(jdbc.queryForObject("select tags ->> 'map' from gate where slot = ?", String::class.java, "a-$name")).isEqualTo("dust")
+    }
+
+    @Test
     fun `an audited entity is refused`() {
         assertThatThrownBy { tx.executeWithoutResult { upserts.insertIfAbsent(AuditedCounter(), "id") } }
             .isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("audited")

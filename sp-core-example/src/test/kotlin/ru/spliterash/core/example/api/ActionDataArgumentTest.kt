@@ -34,6 +34,14 @@ class ActionDataArgumentTest : ApiTest() {
     }
 
     @Test
+    fun `an action answers with a data class`() {
+        val result = graphql.execute("mutation { previewCharge(input: { balance: 5, amount: 3 }) { __typename ... on ChargePreview { left enough } } }")
+        assertThat(result.get("previewCharge.__typename")).isEqualTo("ChargePreview")
+        assertThat(result.get("previewCharge.left")).isEqualTo(2)
+        assertThat(result.get("previewCharge.enough")).isEqualTo(true)
+    }
+
+    @Test
     fun `missing required field is a violation with a nested path`() {
         val id = wallet()
         val result = graphql.execute(

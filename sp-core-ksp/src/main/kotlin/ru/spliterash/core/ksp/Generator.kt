@@ -635,7 +635,7 @@ object Generator {
             val flush = if (a.transactional) "        support.flush()\n" else ""
             when {
                 a.result == null -> b.append("        $call\n${flush}        return ${if (a.entity != null) "entity" else "$RT.ScalarValue(\"Boolean\", true)"}\n")
-                a.result.kind == Kind.ENTITY -> b.append("        val result = $call\n${flush}        return result\n")
+                a.result.kind == Kind.ENTITY || a.result.kind == Kind.OBJECT -> b.append("        val result = $call\n${flush}        return result\n")
                 else -> b.append("        val result = $call\n${flush}        return $RT.ScalarValue(\"${scalarValueType(a.result)}\", ${if (a.result.kind == Kind.ENUM) "result?.name" else "result"})\n")
             }
             b.append("    }\n\n")

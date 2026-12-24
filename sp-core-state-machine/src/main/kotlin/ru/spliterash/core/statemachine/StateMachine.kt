@@ -1,5 +1,6 @@
 package ru.spliterash.core.statemachine
 
+import jakarta.persistence.LockModeType
 import org.slf4j.LoggerFactory
 import org.springframework.core.ResolvableType
 import org.springframework.transaction.support.TransactionSynchronizationManager
@@ -81,7 +82,7 @@ abstract class StateMachine<E, S : Enum<S>, V : StateEvent> where E : BaseEntity
     }
 
     internal fun load(id: UUID): E? =
-        if (lock == StateLock.PESSIMISTIC_WRITE) runtime.locks.lockForUpdate(entityClass, id) else runtime.entityManager.find(entityClass, id)
+        if (lock == StateLock.PESSIMISTIC_WRITE) runtime.entityManager.find(entityClass, id, LockModeType.PESSIMISTIC_WRITE) else runtime.entityManager.find(entityClass, id)
 
     private fun requireTransaction() {
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
@@ -203,7 +204,7 @@ abstract class StateMachine<E, S : Enum<S>, V : StateEvent> where E : BaseEntity
      * finds the task finished; null when there is none or it is the one that was [dropped].
      */
     internal fun nextTimer(id: UUID, dropped: StateTimeoutData?): Pair<Instant, StateTimeoutData>? {
-        val entity = runtime.locks.lockForUpdate(entityClass, id) ?: return null
+        val entity = runtime.entityManager.find(entityClass, id, LockModeType.PESSIMISTIC_WRITE) ?: return null
         val deadline = entity.stateDeadline?.takeIf { definition.timers[entity.state] != null } ?: return null
         return (deadline to dataOf(entity)).takeIf { it.second != dropped }
     }

@@ -9,17 +9,14 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration
 import org.springframework.context.annotation.Bean
 import org.springframework.transaction.PlatformTransactionManager
-import ru.spliterash.core.data.concurrency.ConflictRetry
 import ru.spliterash.core.data.concurrency.ConstraintViolationResolver
-import ru.spliterash.core.data.concurrency.Counters
 import ru.spliterash.core.data.concurrency.MutationTransaction
-import ru.spliterash.core.data.concurrency.RowLocks
 import ru.spliterash.core.data.concurrency.Upserts
 import ru.spliterash.core.data.events.ChangeNotifier
 import ru.spliterash.core.data.read.ReadTransactions
 import java.time.Clock
 
-/** Transaction and concurrency helpers: mutations, reads, retries, row locks, counters and upserts. */
+/** Transaction and concurrency helpers: mutations, reads and upserts. */
 @AutoConfiguration(after = [HibernateJpaAutoConfiguration::class, SpCoreDataAutoConfiguration::class])
 @ConditionalOnBean(EntityManagerFactory::class)
 class SpCoreConcurrencyAutoConfiguration {
@@ -36,18 +33,6 @@ class SpCoreConcurrencyAutoConfiguration {
         entityManagerFactory: EntityManagerFactory,
         resolvers: ObjectProvider<ConstraintViolationResolver>,
     ) = MutationTransaction(transactionManager, reads, entityManager, entityManagerFactory, resolvers.orderedStream().toList())
-
-    @Bean
-    @ConditionalOnMissingBean
-    fun spCoreConflictRetry(transactionManager: PlatformTransactionManager) = ConflictRetry(transactionManager)
-
-    @Bean
-    @ConditionalOnMissingBean
-    fun spCoreRowLocks(entityManager: EntityManager, properties: SpCoreProperties) = RowLocks(entityManager, properties)
-
-    @Bean
-    @ConditionalOnMissingBean
-    fun spCoreCounters(entityManager: EntityManager, notifier: ObjectProvider<ChangeNotifier>) = Counters(entityManager, notifier.ifAvailable)
 
     @Bean
     @ConditionalOnMissingBean

@@ -38,8 +38,8 @@ deletion carries the last state, there is nothing left to load.
   no traffic.
 * **Domain events**: `postCommit.publish("match.finished", data)` buffers the event until the commit. Outside a transaction
   it is an error.
-* **Counters and upserts** bypass Hibernate, so `Counters` and `Upserts` tell the subscribers themselves (the upsert reads
-  the id and version of the winning row, and only when somebody subscribes).
+* **Upserts** bypass Hibernate, so `Upserts` tells the subscribers itself: it reads the id and version of the winning row, and
+  only when somebody subscribes.
 
 Delivery to the subscribers of the same instance is `LocalEventBus`, on a thread of its own: neither the mutation nor another
 subscriber waits for a slow one. A subscriber that is `sp-core.events.subscriber-buffer` (1024) events behind is not fed with

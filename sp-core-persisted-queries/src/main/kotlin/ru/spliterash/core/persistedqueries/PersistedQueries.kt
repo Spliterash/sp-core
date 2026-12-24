@@ -33,7 +33,7 @@ class PersistedQueries(
         var added = 0
         for (item in items.distinctBy { it.hash.lowercase() }) {
             val row = PersistedQuery().also { it.hash = item.hash.lowercase(); it.query = item.query }
-            if (upserts.insertIfAbsent(row, "hash")) added++
+            if (upserts.insertIfAbsent(row, PersistedQuery::hash.name)) added++
         }
         db.written(items.map { it.hash.lowercase() })
         return added

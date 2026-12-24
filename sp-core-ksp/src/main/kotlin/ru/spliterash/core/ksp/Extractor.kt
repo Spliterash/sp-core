@@ -708,7 +708,7 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
                 }
                 val rt = fn.returnType!!.resolve()
                 val result0 = if (rt.declaration.qualifiedName?.asString() == "kotlin.Unit") null
-                    else typeOf(rt, where, rt.isMarkedNullable).also { if (it.kind in setOf(Kind.OBJECT, Kind.POLY)) fail(where, "an action returns Unit, a scalar, an enum or an @Api entity") }
+                    else typeOf(rt, where, rt.isMarkedNullable).also { if (it.kind == Kind.POLY || (it.kind == Kind.OBJECT && (it.list || it.nullable))) fail(where, "an action returns Unit, a scalar, an enum, a data class or an @Api entity") }
                 val action = fn.annotation("Action")!!
                 val name = action.string("name").ifEmpty { fn.simpleName.asString() }
                 val transactional = action.arg("transactional") as? Boolean ?: true

@@ -276,7 +276,7 @@ internal object ApiSchemaBuilder {
         else -> inputTypeName(upper(a.name))
     }
 
-    /** JSON types of the output: the ones an entity or an error has as a field, and what they contain. */
+    /** JSON types of the output: the ones an entity or an error has as a field or an action returns, and what they contain. */
     private fun outputReachable(model: ApiModel): Set<String> {
         val seen = LinkedHashSet<String>()
         fun visit(t: TypeR) {
@@ -288,6 +288,7 @@ internal object ApiSchemaBuilder {
         }
         model.entities.forEach { e -> e.fields.forEach { visit(it.type) } }
         model.errors.forEach { e -> e.fields.forEach { visit(it.type) } }
+        model.actions.forEach { a -> a.result?.let(::visit) }
         return seen
     }
 
@@ -455,7 +456,7 @@ internal object ApiSchemaBuilder {
 
     private fun resultType(t: TypeR?, entity: String?, wrappers: MutableSet<String>): String = when {
         t == null -> if (entity != null) "$entity!" else { wrappers += "Boolean"; "BooleanValue!" }
-        t.kind == "ENTITY" -> t.name + "!"
+        t.kind == "ENTITY" || t.kind == "OBJECT" -> t.name + "!"
         t.kind == "ENUM" -> { wrappers += t.name; t.name + "Value!" }
         else -> scalarWrapper(t, wrappers)
     }

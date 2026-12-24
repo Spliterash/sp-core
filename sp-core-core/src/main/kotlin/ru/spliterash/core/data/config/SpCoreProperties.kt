@@ -9,7 +9,6 @@ class SpCoreProperties {
     val audit = Audit()
     val datasource = DatasourceProperties()
     val events = Events()
-    val concurrency = Concurrency()
 
     class Audit {
         /** Entities that must never be audited (names or simple names); marking one with `@Audited` fails the startup. */
@@ -48,9 +47,4 @@ class SpCoreProperties {
     }
 
     enum class Transport { LOCAL, REDIS }
-
-    class Concurrency {
-        /** How long a pessimistic lock may be waited for. */
-        var lockTimeout: Duration = Duration.ofSeconds(5)
-    }
 }

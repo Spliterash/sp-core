@@ -20,6 +20,11 @@ class Gate : BaseEntity() {
 
     @jakarta.persistence.ManyToOne(fetch = jakarta.persistence.FetchType.LAZY)
     var owner: Account? = null
+
+    var hits: Int = 0
+
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    var tags: Map<String, String> = emptyMap()
 }
 
 @Entity

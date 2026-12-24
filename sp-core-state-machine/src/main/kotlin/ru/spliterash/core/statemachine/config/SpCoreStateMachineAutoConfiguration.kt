@@ -14,7 +14,6 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
 import org.springframework.orm.jpa.persistenceunit.PersistenceManagedTypes
 import org.springframework.transaction.PlatformTransactionManager
-import ru.spliterash.core.data.concurrency.RowLocks
 import ru.spliterash.core.data.config.SpCoreConcurrencyAutoConfiguration
 import ru.spliterash.core.graphql.scheduled.OperationAuthor
 import ru.spliterash.core.statemachine.StateMachine
@@ -57,11 +56,10 @@ class SpCoreStateMachineAutoConfiguration {
     fun spCoreStateMachineRuntime(
         clock: Clock,
         entityManager: EntityManager,
-        locks: RowLocks,
         timers: ObjectProvider<StateTimers>,
         log: TransitionLog,
         metrics: StateMetrics,
-    ) = StateMachineRuntime(clock, entityManager, locks, timers.ifAvailable, log, metrics)
+    ) = StateMachineRuntime(clock, entityManager, timers.ifAvailable, log, metrics)
 
     @Bean
     fun spCoreTransitionsConnections(machines: ObjectProvider<StateMachineRegistry>, manifest: ObjectProvider<ru.spliterash.core.graphql.Manifest>, entityManager: EntityManager) =

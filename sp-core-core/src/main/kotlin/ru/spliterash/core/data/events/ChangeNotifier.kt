@@ -24,7 +24,7 @@ class ChangeNotifier(
         publish(ChangeNotification(ChangeNotification.entityTopic(entityType), kind, entityType, id, version, clock.instant(), snapshot))
     }
 
-    /** A change made behind Hibernate's back (counters, upserts): published after the commit, or now when there is no transaction. */
+    /** A change made behind Hibernate's back (upserts): published after the commit, or now when there is no transaction. */
     fun entityChangedAfterCommit(entityType: String, id: UUID, version: Long?, kind: ChangeKind) {
         if (!sources.contains(entityType)) return
         afterCommit { entityChanged(entityType, id, version, kind) }

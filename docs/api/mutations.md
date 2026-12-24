@@ -99,7 +99,8 @@ For full lifecycle control with the decoded typed input (`Patch` fields plus `in
 load, version, right `X.<name>`, the call. Without the right the answer is `FORBIDDEN` and the function is not called. When the only parameter is
 named `input` and is a non-null data class, its fields are put next to `id` (no `input: { input: … }`). A function of `GlobalActions` becomes a
 mutation without an id: no parameters give no arguments, a single non-null data class parameter `input` is the argument itself, any other parameters
-become the fields of `<Name>Input`. `Unit` returns `BooleanValue`, a scalar `<Scalar>Value { value }`, an entity the entity.
+become the fields of `<Name>Input`. `Unit` returns `BooleanValue`, a scalar `<Scalar>Value { value }`, an entity the entity, a data class (scalars and nested data classes, no
+entities) the object of its name.
 
 ## Actions without the mutation transaction
 

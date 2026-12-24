@@ -63,12 +63,6 @@
       "defaultValue": 65536
     },
     {
-      "name": "sp-core.concurrency.lock-timeout",
-      "type": "java.time.Duration",
-      "description": "How long a pessimistic lock may be waited for.",
-      "defaultValue": "5s"
-    },
-    {
       "name": "sp-core.test.outbox-manual",
       "type": "java.lang.Boolean",
       "description": "Tests only (sp-core-test): pause the background outbox scheduler so that only OutboxDrain.runDue() executes tasks.",

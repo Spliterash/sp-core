@@ -5,10 +5,9 @@ Optimistic versions are the default; everything else is chosen on purpose.
 | Situation | Tool | What the caller sees |
 | --- | --- | --- |
 | Mutation from a client | `MutationTransaction.run { }` + `expectVersion` | `VersionConflict(type, id, currentVersion)` |
-| Internal case that can simply be run again | `ConflictRetry.retryOnConflict { }` | the last exception after 3 attempts |
-| Payments, balances, ledgers, critical issuing | `RowLocks.lockForUpdate` | `55P03` after `sp-core.concurrency.lock-timeout` (default 5 s), retryable |
-| Hot counter | `Counters.increment` | nothing: one `UPDATE x = x + :d` |
+| Payments, balances, ledgers, critical issuing | `entityManager.find(type, id, PESSIMISTIC_WRITE)` | `55P03` after the `lock_timeout` of the connection |
 | "Only once" gate, idempotent write | `Upserts.insertIfAbsent` / `Upserts.upsert` | `true` inserted, `false` already there |
+| Many hot counters, some rows missing | `Upserts.insertOrAdd` | nothing: one `INSERT ... ON CONFLICT DO UPDATE` per batch |
 
 ## Client mutations
 
@@ -28,33 +27,15 @@ leaves the Hibernate session unusable and PostgreSQL's transaction aborted, so t
 read after the rollback**, in a new read-only transaction that always uses the primary. A foreign key violation is
 handled the same way (see [audit](audit.md): `ConstraintViolationResolver`).
 
-## Internal cases
-
-```kotlin
-// file: sp-core-example/src/main/kotlin/ru/spliterash/core/example/data/DiscountProduct.kt
-@Component
-class DiscountProduct(private val retry: ConflictRetry, private val entityManager: EntityManager) {
-    fun discount(id: UUID, percent: Int) = retry.retryOnConflict(attempts = 3) {
-        val product = entityManager.find(Product::class.java, id)!!
-        product.price = product.price * (100 - percent) / 100
-    }
-}
-```
-
-Retried failures: `OptimisticLockException` (and its Spring/Hibernate forms), SQLState `40001` (serialization), `40P01`
-(deadlock), `55P03` (lock timeout). Every attempt is its own transaction, with a random 20-200 ms pause. Calling it
-inside a transaction throws `IllegalTransactionStateException` without running the work: rolling back one attempt would
-roll back the caller's work.
-
 ## Pessimistic locks
 
 ```kotlin
 // file: sp-core-example/src/main/kotlin/ru/spliterash/core/example/data/ReserveStock.kt
 @Component
-class ReserveStock(private val locks: RowLocks) {
+class ReserveStock(private val entityManager: EntityManager) {
     @Transactional(propagation = Propagation.MANDATORY)
     operator fun invoke(id: UUID, amount: Int): Boolean {
-        val product = locks.lockForUpdate(Product::class.java, id) ?: return false
+        val product = entityManager.find(Product::class.java, id, LockModeType.PESSIMISTIC_WRITE) ?: return false
         if (product.stock < amount) return false
         product.stock -= amount
         return true
@@ -62,10 +43,11 @@ class ReserveStock(private val locks: RowLocks) {
 }
 ```
 
-`lockForUpdate` works only inside a transaction, loads one row by id (`SELECT ... FOR UPDATE`, no joins) and sets
-`lock_timeout` for the wait. The default is *not* a lock in the generic CRUD: use it only where a lost update costs money.
+A lock needs a row, so it does not protect a row that is still to be created: for that there is `Upserts`. Limit the wait for
+the whole application with `spring.datasource.hikari.connection-init-sql: set lock_timeout = '5s'`: it covers conflicting inserts
+too, and Hibernate 7.4 does not apply `jakarta.persistence.lock.timeout` on PostgreSQL. The generic CRUD does *not* lock: do it only where a lost update costs money.
 
-## Counters and upserts bypass the persistence context
+## Upserts bypass the persistence context
 
 ```kotlin
 // file: sp-core-example/src/main/kotlin/ru/spliterash/core/example/data/ClaimBonus.kt
@@ -76,14 +58,13 @@ class ClaimBonus(private val upserts: Upserts) {
 }
 ```
 
-Both helpers run one SQL statement. Consequences you must know:
+An upsert is one SQL statement. Consequences you must know:
 
-* they do not see or update the Hibernate session: `Counters` refreshes a copy loaded in the current transaction,
-  `Upserts` leaves the instance you pass unmanaged;
-* `Counters` does not bump `@Version` (a hot counter must not conflict); `Upserts` in update mode does (`version + 1`,
-  new `updatedAt`, `createdAt` untouched), and a new row gets UUIDv7, `version = 0` and times from the `Clock`;
-* both are **refused on `@Audited` entities** (`IllegalArgumentException`): the statement would bypass Envers;
-* Hibernate post-commit listeners do not see them; the helpers announce the change to subscriptions themselves (see [events](events.md)).
+* it does not see or update the Hibernate session: the instance you pass stays unmanaged;
+* in update mode it bumps the version (`version + 1`, new `updatedAt`, `createdAt` untouched), and a new row gets UUIDv7,
+  `version = 0` and times from the `Clock`;
+* it is **refused on `@Audited` entities** (`IllegalArgumentException`): the statement would bypass Envers;
+* Hibernate post-commit listeners do not see it; the helper announces the change to subscriptions itself (see [events](events.md)).
 
 The Criteria insert with `onConflict` is `@Incubating` in Hibernate 7. `UpsertTest` runs in both modes of
 `hibernate.criteria.copy_tree` and fails the build if a Hibernate update breaks it.

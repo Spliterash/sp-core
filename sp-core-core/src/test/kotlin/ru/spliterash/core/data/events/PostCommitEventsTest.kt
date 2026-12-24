@@ -15,7 +15,6 @@ import org.springframework.transaction.support.TransactionTemplate
 import reactor.core.Disposable
 import reactor.core.publisher.BaseSubscriber
 import ru.spliterash.core.data.DataTest
-import ru.spliterash.core.data.concurrency.Counters
 import ru.spliterash.core.data.concurrency.Upserts
 import ru.spliterash.core.data.events.model.Hit
 import ru.spliterash.core.data.events.model.Tag
@@ -33,7 +32,6 @@ class PostCommitEventsTest : DataTest() {
     @Autowired lateinit var sources: SubscriptionSources
     @Autowired lateinit var notifier: ChangeNotifier
     @Autowired lateinit var postCommit: PostCommit
-    @Autowired lateinit var counters: Counters
     @Autowired lateinit var upserts: Upserts
     @Autowired lateinit var jdbc: JdbcTemplate
 
@@ -119,12 +117,11 @@ class PostCommitEventsTest : DataTest() {
     }
 
     @Test
-    fun `counters and upserts tell the subscribers themselves`() {
+    fun `upserts tell the subscribers themselves`() {
         val hit = Hit().also { it.slot = "s" }
         assertThat(tx.execute { upserts.insertIfAbsent(hit, "slot") }).isTrue()
-        tx.executeWithoutResult { counters.increment(Hit::class.java, hit.id, Hit::count, 1) }
 
-        assertThat(delivered(2).map { it.kind to it.entityId }).containsExactly(ChangeKind.CREATED to hit.id, ChangeKind.UPDATED to hit.id)
+        assertThat(delivered(1).map { it.kind to it.entityId }).containsExactly(ChangeKind.CREATED to hit.id)
         assertThat(received.first().version).isZero()
     }
 

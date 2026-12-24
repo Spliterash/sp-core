@@ -1,6 +1,7 @@
 package ru.spliterash.core.templates
 
 import jakarta.persistence.EntityManager
+import ru.spliterash.core.data.query.get
 
 /** Makes applied instances stale when what they were applied from changes. */
 class TemplateStaleness(private val entityManager: EntityManager, private val store: TemplateStore) {
@@ -27,8 +28,8 @@ class TemplateStaleness(private val entityManager: EntityManager, private val st
         val cb = entityManager.criteriaBuilder
         val query = cb.createQuery(TemplateInstance::class.java)
         val root = query.from(TemplateInstance::class.java)
-        val where = mutableListOf(cb.equal(root.get<String>("templateColumn"), template), cb.equal(root.get<TemplateStatus>("status"), TemplateStatus.UP_TO_DATE))
-        if (revision != null) where += cb.or(cb.isNull(root.get<Int>("appliedRevision")), cb.lessThan(root.get<Int>("appliedRevision"), revision))
+        val where = mutableListOf(cb.equal(root.get(TemplateInstance::templateColumn), template), cb.equal(root.get(TemplateInstance::status), TemplateStatus.UP_TO_DATE))
+        if (revision != null) where += cb.or(cb.isNull(root.get(TemplateInstance::appliedRevision)), cb.lessThan(root.get(TemplateInstance::appliedRevision), revision))
         entityManager.createQuery(query.select(root).where(*where.toTypedArray())).resultList.forEach { it.status = TemplateStatus.STALE }
     }
 

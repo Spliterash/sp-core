@@ -5,6 +5,7 @@ import org.hibernate.proxy.HibernateProxy
 import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import ru.spliterash.core.data.entity.BaseEntity
+import ru.spliterash.core.data.query.get
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.util.UUID
@@ -22,7 +23,7 @@ class TemplateStore(
         val cb = entityManager.criteriaBuilder
         val query = cb.createQuery(TemplateSettings::class.java)
         val root = query.from(TemplateSettings::class.java)
-        val found = entityManager.createQuery(query.select(root).where(cb.equal(root.get<String>("templateColumn"), info.name))).resultList.firstOrNull()
+        val found = entityManager.createQuery(query.select(root).where(cb.equal(root.get(TemplateSettings::templateColumn), info.name))).resultList.firstOrNull()
         if (found != null) return found
         @Suppress("UNCHECKED_CAST")
         val row = (apiRegistry.entity(info.settingsName).entityClass as Class<TemplateSettings>).getDeclaredConstructor().newInstance()
@@ -40,7 +41,7 @@ class TemplateStore(
         @Suppress("UNCHECKED_CAST")
         val query = cb.createQuery(type as Class<Any>)
         val root = query.from(type)
-        query.select(root).where(cb.equal(root.get<Any>(link).get<Any>("instance").get<UUID>("id"), instance.id))
+        query.select(root).where(cb.equal(root.get<Any>(link).get<Any>("instance").get<UUID>(BaseEntity::id.name), instance.id))
         return entityManager.createQuery(query).resultList.associateBy { Props.link(it)!!.key!! }
     }
 
