@@ -20,6 +20,9 @@ class KeycloakProperties {
         var realm: String? = null
         var clientId: String? = null
         var clientSecret: String? = null
+
+        /** The scopes of the token request, separated by spaces: needed when the admin roles are in an optional client scope. */
+        var scope: String? = null
         var connectTimeout: Duration = Duration.ofSeconds(2)
         var readTimeout: Duration = Duration.ofSeconds(5)
     }

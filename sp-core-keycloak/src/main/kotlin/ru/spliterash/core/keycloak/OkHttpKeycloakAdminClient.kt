@@ -24,6 +24,7 @@ class OkHttpKeycloakAdminClient(
     private val realm: String = requireNotNull(admin.realm) { "sp-core.keycloak.admin.realm is required with client-id" }
     private val clientId: String = requireNotNull(admin.clientId) { "sp-core.keycloak.admin.client-id is required" }
     private val clientSecret: String = requireNotNull(admin.clientSecret) { "sp-core.keycloak.admin.client-secret is required with client-id" }
+    private val scope: String? = admin.scope?.takeIf { it.isNotBlank() }
     private val api: KeycloakAdminApi
     private val lock = ReentrantLock()
     private var cachedToken: String? = null
@@ -94,7 +95,7 @@ class OkHttpKeycloakAdminClient(
             return existing
         }
         val response = try {
-            api.clientCredentialsToken(realm = realm, clientId = clientId, clientSecret = clientSecret).execute()
+            api.clientCredentialsToken(realm = realm, clientId = clientId, clientSecret = clientSecret, scope = scope).execute()
         } catch (e: IOException) {
             throw KeycloakUnavailableException("Keycloak did not give a token: ${e.message}", e)
         }

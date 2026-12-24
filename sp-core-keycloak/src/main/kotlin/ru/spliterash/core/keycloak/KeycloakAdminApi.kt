@@ -17,6 +17,7 @@ internal interface KeycloakAdminApi {
         @Field("grant_type") grantType: String = "client_credentials",
         @Field("client_id") clientId: String,
         @Field("client_secret") clientSecret: String,
+        @Field("scope") scope: String?,
     ): Call<KeycloakTokenResponse>
 
     @GET("admin/realms/{realm}/users/{id}")

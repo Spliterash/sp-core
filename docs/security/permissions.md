@@ -142,6 +142,7 @@ sp-core:
       realm: game
       client-id: backend
       client-secret: ${KEYCLOAK_SECRET}
+      scope: openid keycloak_admin   # optional: when the admin roles are in an optional client scope
 ```
 
 * no token is an anonymous caller; a bad token (expired, wrong `aud`, wrong key, `sub` not a UUID) is **401** even for an operation

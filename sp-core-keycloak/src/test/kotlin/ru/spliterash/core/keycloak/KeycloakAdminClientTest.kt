@@ -4,6 +4,8 @@ import com.github.tomakehurst.wiremock.WireMockServer
 import com.github.tomakehurst.wiremock.client.WireMock.aResponse
 import com.github.tomakehurst.wiremock.client.WireMock.equalTo
 import com.github.tomakehurst.wiremock.client.WireMock.get
+import com.github.tomakehurst.wiremock.client.WireMock.matching
+import com.github.tomakehurst.wiremock.client.WireMock.notContaining
 import com.github.tomakehurst.wiremock.client.WireMock.post
 import com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor
 import com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
@@ -20,12 +22,13 @@ class KeycloakAdminClientTest {
     private val server = WireMockServer(options().dynamicPort())
     private val id = UUID.randomUUID()
 
-    private fun client(readTimeout: Duration = Duration.ofSeconds(5)) = OkHttpKeycloakAdminClient(KeycloakProperties.Admin().also {
+    private fun client(readTimeout: Duration = Duration.ofSeconds(5), scope: String? = null) = OkHttpKeycloakAdminClient(KeycloakProperties.Admin().also {
         it.baseUrl = "http://localhost:" + server.port()
         it.realm = "test"
         it.clientId = "backend"
         it.clientSecret = "secret"
         it.readTimeout = readTimeout
+        it.scope = scope
     })
 
     @BeforeEach
@@ -51,6 +54,16 @@ class KeycloakAdminClientTest {
         val client = client()
         repeat(3) { assertThat(client.findUser(id)).isEqualTo(KeycloakUser(id, "steve", "steve@example.com", null, null)) }
         server.verify(1, postRequestedFor(urlEqualTo("/realms/test/protocol/openid-connect/token")))
+    }
+
+    @Test
+    fun `the token request carries the scope only when it is set`() {
+        val token = urlEqualTo("/realms/test/protocol/openid-connect/token")
+        server.stubFor(get(urlEqualTo("/admin/realms/test/users/$id")).willReturn(aResponse().withStatus(404)))
+        client().findUser(id)
+        server.verify(1, postRequestedFor(token).withRequestBody(notContaining("scope=")))
+        client(scope = "openid keycloak_admin").findUser(id)
+        server.verify(1, postRequestedFor(token).withRequestBody(matching(".*scope=openid(%20|\\+)keycloak_admin.*")))
     }
 
     @Test
