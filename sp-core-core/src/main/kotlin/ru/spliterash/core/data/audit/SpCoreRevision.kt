@@ -1,5 +1,6 @@
 package ru.spliterash.core.data.audit
 
+import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.GeneratedValue
 import jakarta.persistence.Id
@@ -29,12 +30,14 @@ open class SpCoreRevision {
     open var rev: Long = 0
 
     @RevisionTimestamp
+    @Column(nullable = false)
     open lateinit var occurredAt: Instant
 
     open var authorId: UUID? = null
 
     open var requestId: String? = null
 
+    @Column(nullable = false)
     open lateinit var changeGroupId: UUID
 
     @JdbcTypeCode(SqlTypes.ARRAY)
