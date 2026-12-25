@@ -8,3 +8,5 @@ grants:
   ProductCategory:
     read: true
     update: true
+  Shop:
+    read: true

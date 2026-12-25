@@ -19,6 +19,9 @@ A list never leaves records out because of the rights of the caller: it holds ev
 `eq`, `in` and `isNull: true` count, at the top of the filter or inside `and`; `or`, `not` and ranges do not. The same holds for
 `totalCount`, the connections of a parent, their history and subscriptions.
 
+`xs` without the `list` right is open only for records named by id: `accounts(filter: { id: { in: [...] } })` needs `read` alone. Finding out
+which records there are, also through the global `search`, needs `list`.
+
 ## The connection of a parent in `Query`
 
 `@Connection("ownSettings")` on `AccountSetting.account` gives `account.ownSettings` and its copy `accountOwnSettings(accountId, filter, …)`.

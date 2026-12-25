@@ -41,4 +41,4 @@ Examples: `MutationsTest`, `ConstraintsTest`.
 
 - `ConstraintCatalogVerifier.problems()` compares the manifest with `pg_constraint`/`pg_index` and lists database constraints the catalog does not know and catalog entries the database lacks; call it from an integration test. A violated constraint that is not in the catalog is logged at ERROR and is `INTERNAL_ERROR`.
 - A violation names every field the constraint covers; `23514` has the code `check.<name>`, an exclusion `exclusion`.
-- `whereUsed(type: EntityType!, id: ID!, offset: Int, limit: Int)` lists the foreign keys and JSON references to a record: `count` is of all of them, `ids` are the page (50 by default). It needs the read right on the target; `ids` are given only for owner types readable without a condition.
+- `whereUsed(type: EntityType!, id: ID!, offset: Int, limit: Int)` lists the foreign keys and JSON references to a record: `count` is of all of them, `ids` are the page (50 by default). It needs the read right on the target; owner types the caller may not `list` are left out, `ids` are given only for those readable without a condition.

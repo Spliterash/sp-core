@@ -7,7 +7,7 @@
 ```
 
 Entities with `@Searchable` properties are in one `union all` ordered by the best `word_similarity` of their fields. A type the caller
-cannot read without a condition is left out. One statement; one more per entity type only when `entity` is selected.
+may not `list` is left out, and so are the rows it may not read. One statement; one more per entity type only when `entity` is selected.
 
 ## Bulk update
 

@@ -8,7 +8,11 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
+import ru.spliterash.core.example.shop.Shop
+import ru.spliterash.core.example.shop.ShopPurchase
+import ru.spliterash.core.example.shop.ShopPurchaseState
 import ru.spliterash.core.graphql.ReferenceGroups
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -103,9 +107,16 @@ class ReferencesTest : ApiTest() {
 
     @Test
     fun `whereUsed hides ids of a type that is readable only under a condition, and is FORBIDDEN without a read right`() {
-        val account = seed { newAccount("owner").also { a -> newSetting(a, "x"); newSetting(a, "y") } }.id.toString()
+        val account = seed {
+            newAccount("owner").also { a ->
+                newSetting(a, "x"); newSetting(a, "y")
+                val shop = Shop().also { it.name = "s"; em.persist(it) }
+                em.persist(ShopPurchase().also { it.shop = shop; it.customer = a; it.state = ShopPurchaseState.NEW; it.stateEnteredAt = Instant.now() })
+            }
+        }.id.toString()
         val (_, user) = account("default")
         val hidden = user.execute(whereUsed, mapOf("type" to "Account", "id" to account))
+        assertThat((hidden.get("whereUsed") as List<*>).map { (it as Map<*, *>)["type"] }).describedAs("a type that may not be listed is left out").doesNotContain("ShopPurchase")
         val group = (hidden.get("whereUsed") as List<*>).map { it as Map<*, *> }.single { it["type"] == "AccountSetting" }
         assertThat(group["count"]).isEqualTo(2)
         assertThat(group["ids"]).isNull()

@@ -69,6 +69,21 @@ class PolicyTest : ApiTest() {
     }
 
     @Test
+    fun `without the list right records are read by id only and are absent from the search`() {
+        val id = seed { ru.spliterash.core.example.shop.Shop().also { it.name = "dragons"; em.persist(it) }.id }
+        val (_, bargain) = account("bargain")
+        val byId = bargain.execute("{ shops(filter: { id: { in: [\"$id\"] } }) { totalCount nodes { name } } }")
+        assertThat(byId.errors).isEmpty()
+        assertThat(byId.get("shops.nodes.0.name")).isEqualTo("dragons")
+        for (wide in listOf("", "(filter: { name: { eq: \"dragons\" } })", "(filter: { or: [{ id: { eq: \"$id\" } }, { open: { eq: true } }] })", "(filter: { not: { id: { eq: \"$id\" } } })")) {
+            val refused = bargain.execute("{ shops$wide { totalCount } }")
+            assertThat(refused.classification).describedAs(wide).isEqualTo("FORBIDDEN")
+            assertThat(refused.extension("permission")).isEqualTo("Shop.list")
+        }
+        assertThat(bargain.execute("{ search(query: \"dragon\") { title } }").get("search") as List<*>).isEmpty()
+    }
+
+    @Test
     fun `a role taken away after scheduling fails the operation with FORBIDDEN`() {
         val document = "mutation { createProductCategory(input: { name: \"late\" }) { __typename } }"
         val scheduled = graphql.execute(

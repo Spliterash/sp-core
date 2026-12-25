@@ -108,6 +108,9 @@ class QueryEngine(
         return policy.denied(permission, "The list holds records you cannot read. Narrow it by a filter" + (if (paths.isEmpty()) "" else " on ${paths.joinToString(" or ")}") + ", or read it through its parent")
     }
 
+    /** Whether the [filter] leaves only records whose ids the caller already knows. */
+    fun namesIds(d: ApiDescriptor<*>, filter: Map<String, Any?>?): Boolean = listOf(BaseEntity::id.name) in facts(d, filter)
+
     /** The values the [filter] leaves possible, for the fields it compares with `eq`, `in` or `isNull: true` at the top level or inside `and`. */
     @Suppress("UNCHECKED_CAST")
     private fun facts(d: ApiDescriptor<*>, filter: Map<String, Any?>?, path: List<String> = emptyList()): Map<List<String>, Set<Any?>> {

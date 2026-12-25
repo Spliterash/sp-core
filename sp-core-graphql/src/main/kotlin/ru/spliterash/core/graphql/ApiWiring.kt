@@ -171,7 +171,7 @@ class ApiWiring(
         policy.requireGrant(Perms.read(type))
         return reads.readOnly {
             // A record the caller cannot see answers like one that does not exist.
-            if (policy.isUnconditional(Perms.read(type)) || engine.byId(descriptor, id) != null) groups.find(type, id, offset = page.first, limit = page.second) else emptyList()
+            if (policy.isUnconditional(Perms.read(type)) || engine.byId(descriptor, id) != null) groups.find(type, id, offset = page.first, limit = page.second).filter { policy.grant(Perms.list(it.type)) != Access.None } else emptyList()
         }
     }
 
@@ -362,8 +362,9 @@ class ApiWiring(
     }
 
     private fun listFetcher(d: ApiDescriptor<Any>) = DataFetcher<Any?> { env ->
-        policy.requireGrant(Perms.list(d.name))
         val args = PageArgs.of(env.arguments)
+        // Records named by id are only read: `list` is the right to find out which records there are.
+        if (!engine.namesIds(d, args.filter)) policy.requireGrant(Perms.list(d.name))
         engine.requireComplete(Perms.read(d.name), d, args.filter)
         val plan = loadPlan(env.selectionSet, d)
         ConnectionValue({ engine.page(d, args, plan) }, { engine.count(d, args) })

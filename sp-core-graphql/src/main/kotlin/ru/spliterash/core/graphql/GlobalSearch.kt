@@ -14,7 +14,7 @@ import ru.spliterash.core.security.policy.AccessPolicy
 import java.util.UUID
 
 /**
- * The search over every \`@Searchable\` entity the caller may read without a condition, in one SQL statement: the entities are
+ * The search over every \`@Searchable\` entity the caller may list, in one SQL statement: the entities are
  * a \`union all\`, ordered by the relevance of the best field. A closed field is searched only by those who may read it in every row.
  */
 class GlobalSearch(
@@ -27,7 +27,7 @@ class GlobalSearch(
 ) {
     fun search(text: String, types: List<String>?, first: Int): List<SearchHit> {
         if (first !in 1..properties.maxPageSize) throw BadRequestException("first must be between 1 and ${properties.maxPageSize}")
-        val candidates = manifest.entities.filter { (types == null || it.name in types) && policy.grant(Perms.read(it.name)) != Access.None }
+        val candidates = manifest.entities.filter { (types == null || it.name in types) && policy.grant(Perms.list(it.name)) != Access.None && policy.grant(Perms.read(it.name)) != Access.None }
             .map { entity -> entity to entity.searchable.filter { !registry().entity(entity.name).field(it).restricted || policy.isUnconditional(Perms.fieldRead(entity.name, it)) } }
             .filter { it.second.isNotEmpty() }
         if (candidates.isEmpty() || text.isBlank()) return emptyList()

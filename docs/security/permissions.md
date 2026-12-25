@@ -10,7 +10,7 @@ custom operation:
 
 | Key | Meaning |
 | --- | --- |
-| `Type.read` / `Type.list` / `Type.subscribe` | read one row / list rows / subscribe to `on<Type>` (`list` cannot depend on a row; how conditions of `read` and `subscribe` apply to many rows is under [Conditions](#conditions)) |
+| `Type.read` / `Type.list` / `Type.subscribe` | read rows by id or through a parent / find out which rows there are (`xs`, the global search) / subscribe to `on<Type>` (`list` cannot depend on a row; how conditions of `read` and `subscribe` apply to many rows is under [Conditions](#conditions)) |
 | `Type.create` / `update` / `delete` | the mutations (`delete` is also checked per row) |
 | `Type.history` | the Envers history of an `@Audited` entity (`<type>.history`, `<type>History`, `<connection>History`); `restore<Type>` needs it and `update` or `create` |
 | `Type.relations.<field>` | a `@Connection(..., restricted = true)` connection (unconditional; public connections use `Child.read`) |
