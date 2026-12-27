@@ -38,6 +38,9 @@ Per field type: `eq`, `in`, `lt`, `le`, `gt`, `ge`, `between`, `like`, `startsWi
 field takes the filter of its type. `like` and `startsWith` escape `%`, `_` and `\`. `search` is trigram similarity (`pg_trgm`), a typo
 still matches (`SearchTest`). A `FilterOperation` bean adds an operation at runtime.
 
+A list in a JSON column is filtered by its elements when the property is `@Filterable` (a list of a data class of texts, numbers and
+booleans): `matches(filter: { attributes: { has: { key: "map", value: "dust2" } } })`. A subscription refuses such a filter.
+
 ## Order
 
 `orderBy` is a list of `@oneOf` inputs: `[{ category: { position: ASC } }, { price: DESC }]`; a path may go through references;

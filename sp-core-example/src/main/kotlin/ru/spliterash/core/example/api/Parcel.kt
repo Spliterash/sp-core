@@ -8,8 +8,11 @@ import jakarta.persistence.JoinColumn
 import jakarta.persistence.ManyToOne
 import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
+import org.hibernate.annotations.JdbcTypeCode
+import org.hibernate.type.SqlTypes
 import ru.spliterash.core.annotations.Api
 import ru.spliterash.core.annotations.ApiMutation
+import ru.spliterash.core.annotations.Filterable
 import ru.spliterash.core.annotations.Input
 import ru.spliterash.core.data.entity.BaseEntity
 
@@ -42,4 +45,9 @@ class Parcel : BaseEntity() {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(unique = true)
     var spare: Warehouse? = null
+
+    @Input
+    @Filterable
+    @JdbcTypeCode(SqlTypes.JSON)
+    var marks: List<ParcelMark> = emptyList()
 }

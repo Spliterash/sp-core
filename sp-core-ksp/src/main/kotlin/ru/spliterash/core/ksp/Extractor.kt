@@ -12,6 +12,7 @@ import com.google.devtools.ksp.symbol.KSAnnotation
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSPropertyDeclaration
 import com.google.devtools.ksp.symbol.KSType
+import com.google.devtools.ksp.symbol.KSValueParameter
 import com.google.devtools.ksp.symbol.Modifier
 import ru.spliterash.core.annotations.ConstraintNames
 
@@ -401,7 +402,11 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
         if (restricted != null && !restrictedRead && !restrictedWrite) {
             fail(where, "@Restricted(Restrict.WRITE) requires @Input")
         }
-        return FieldModel(p.simpleName.asString(), type, input, required, connection, connectionRestricted, null, false, fk, restrictedRead, restrictedWrite)
+        val filterable = p.hasAnnotation(P + "Filterable")
+        if (filterable && !(type.kind == Kind.OBJECT && type.list && json.getValue(type.fqn).fields.all { !it.type.list && it.type.kind in PLAIN_JSON })) {
+            fail(where, "@Filterable belongs on a list of a data class of texts, numbers and booleans")
+        }
+        return FieldModel(p.simpleName.asString(), type, input, required, connection, connectionRestricted, null, false, fk, restrictedRead, restrictedWrite, filterable)
     }
 
     // ---- types
@@ -472,10 +477,18 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
             val target = ref?.klass("target")
             if (ref != null && (type.kind != Kind.ID)) fail(where, "@EntityReference belongs on a UUID property")
             val refName = target?.let { entityNames[it] ?: fail(where, "@EntityReference($it) points to a class that is not an @Api entity") }
-            FieldModel(p.name!!.asString(), type, input = true, required = !p.hasDefault && !type.nullable, refTarget = refName, acyclic = ref?.boolean("acyclic") == true)
+            val name = p.name!!.asString()
+            FieldModel(name, type, input = true, required = !p.hasDefault && !type.nullable, refTarget = refName, refField = refName?.let { referenceField(name, params) }, acyclic = ref?.boolean("acyclic") == true)
         }
         return JsonModel(fqn, name, fields, false, emptyList(), parent).also { json[fqn] = it }
     }
+
+    /** `packId` gives `pack` and `packIds` gives `packs`, unless the class has a property of that name. */
+    private fun referenceField(id: String, params: List<KSValueParameter>): String? = when {
+        id.endsWith("Ids") -> id.removeSuffix("Ids") + "s"
+        id.endsWith("Id") -> id.removeSuffix("Id")
+        else -> null
+    }?.takeIf { name -> name.isNotEmpty() && params.none { it.name?.asString() == name } }
 
     /** The classes of this module annotated with @ApiVariant that implement the interface, wherever they are declared. */
     private fun variants(root: KSClassDeclaration): List<KSClassDeclaration> {
@@ -788,6 +801,8 @@ class Extractor(private val resolver: Resolver, private val logger: KSPLogger) {
     private fun KSAnnotation.annotationList(name: String): List<KSAnnotation> = (arg(name) as? List<KSAnnotation>).orEmpty()
 
     companion object {
+        private val PLAIN_JSON = setOf(Kind.STRING, Kind.INT, Kind.LONG, Kind.DOUBLE, Kind.BOOLEAN)
+
         fun snake(s: String): String = ConstraintNames.snake(s)
 
         /** English plural of a lower camel type name: \`category\` → \`categories\`, \`box\` → \`boxes\`, \`product\` → \`products\`. */

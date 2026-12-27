@@ -4,7 +4,7 @@ import org.hibernate.boot.model.FunctionContributions
 import org.hibernate.boot.model.FunctionContributor
 import org.hibernate.type.StandardBasicTypes
 
-/** Registers the `pg_trgm` functions `search` and `search_rank` as typed HQL/Criteria functions. */
+/** Registers the `pg_trgm` functions `search` and `search_rank` and `json_contains` (`jsonb @>`) as typed HQL/Criteria functions. */
 class SpCoreFunctionContributor : FunctionContributor {
     override fun contributeFunctions(functionContributions: FunctionContributions) {
         val types = functionContributions.typeConfiguration.basicTypeRegistry
@@ -18,10 +18,15 @@ class SpCoreFunctionContributor : FunctionContributor {
             .setExactArgumentCount(2)
             .setInvariantType(types.resolve(StandardBasicTypes.DOUBLE))
             .register()
+        registry.patternDescriptorBuilder(JSON_CONTAINS, "(?1 @> cast(?2 as jsonb))")
+            .setExactArgumentCount(2)
+            .setInvariantType(types.resolve(StandardBasicTypes.BOOLEAN))
+            .register()
     }
 
     companion object {
         const val SEARCH = "search"
         const val SEARCH_RANK = "search_rank"
+        const val JSON_CONTAINS = "json_contains"
     }
 }

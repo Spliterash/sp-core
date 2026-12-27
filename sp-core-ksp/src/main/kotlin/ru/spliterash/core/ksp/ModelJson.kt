@@ -6,8 +6,8 @@ internal object ModelJson {
 
     fun field(f: FieldModel): Map<String, Any?> = linkedMapOf(
         "name" to f.name, "type" to type(f.type), "input" to f.input, "required" to f.required,
-        "connection" to f.connection, "refTarget" to f.refTarget, "acyclic" to f.acyclic, "fk" to f.fkName,
-        "restricted" to f.restrictedRead, "restrictedWrite" to f.restrictedWrite,
+        "connection" to f.connection, "refTarget" to f.refTarget, "refField" to f.refField, "acyclic" to f.acyclic, "fk" to f.fkName,
+        "restricted" to f.restrictedRead, "restrictedWrite" to f.restrictedWrite, "filterable" to f.filterable,
     )
 
     fun extraField(f: ExtraFieldModel): Map<String, Any?> = linkedMapOf(

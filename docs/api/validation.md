@@ -28,6 +28,8 @@ are counted in a separate `readOnly` transaction, so the aborted transaction (`2
 data class PackContent(@EntityReference(RewardPack::class, acyclic = true) val packId: UUID) : ProductContent
 ```
 
+* the output type also gives the record itself next to its id, `pack { name }` for `packId` and a list for `packIds`, with the read right
+  of that record; the field is left out when the class already has a property of that name;
 * on write every referenced record must exist (`reference.notFound` with the JSON path) and is locked `FOR SHARE` until commit,
   so a concurrent delete of the target waits;
 * on delete of the target a `jsonExists` query finds the owners and answers `HasReferences` with the owner type and the JSON field;

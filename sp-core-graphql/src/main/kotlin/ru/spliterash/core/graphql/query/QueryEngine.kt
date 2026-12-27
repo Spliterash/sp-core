@@ -40,7 +40,7 @@ class QueryEngine(
     private val policy: AccessPolicy,
     extraOperations: List<FilterOperation> = emptyList(),
 ) {
-    private val operations = (BuiltinFilters.all + extraOperations).associateBy { it.name }
+    private val operations = (BuiltinFilters.all + ListHas + extraOperations).associateBy { it.name }
     private val builder get() = entityManager.criteriaBuilder as HibernateCriteriaBuilder
 
     // ---- sorting

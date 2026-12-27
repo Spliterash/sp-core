@@ -22,6 +22,7 @@ import ru.spliterash.core.graphql.api.ApiKind
 import ru.spliterash.core.graphql.api.BulkItemRef
 import ru.spliterash.core.graphql.api.BulkResult
 import ru.spliterash.core.graphql.api.DeletedResult
+import ru.spliterash.core.graphql.api.JsonDescriptor
 import ru.spliterash.core.graphql.api.CustomConnection
 import ru.spliterash.core.graphql.api.ProxyIds
 import ru.spliterash.core.graphql.api.ScalarValue
@@ -76,7 +77,7 @@ class ApiWiring(
         (schema.unions + schema.interfaces).forEach { name -> builder.typeOf(name) { it.typeResolver(resolver) } }
 
         for (d in registry.entities.values) entityFetchers(builder, d)
-        for (j in registry.jsonByClass.values.filter { it.name in schema.objects }) builder.typeOf(j.name) { t -> j.fields.forEach { f -> @Suppress("UNCHECKED_CAST") t.dataFetcher(f.name, DataFetcher { env -> (f as ApiField<Any>).read(env.getSource<Any>()!!) }) } }
+        for (j in registry.jsonByClass.values.filter { it.name in schema.objects }) jsonFetchers(builder, j)
 
         builder.typeOf("Query") { t ->
             if (manifest.entities.any { it.searchable.isNotEmpty() }) {
@@ -332,11 +333,34 @@ class ApiWiring(
         when {
             loaded && access is Access.Conditional -> if (policy.allows(read, org.hibernate.Hibernate.unproxy(value))) value else throw policy.denied(read)
             loaded -> value
-            else -> {
-                val targetId = if (proxy != null) proxy.hibernateLazyInitializer.identifier as UUID else ProxyIds.idOf(value)!!
-                env.getDataLoader<UUID, Any>("entity.${f.typeName}")!!.load(targetId)
-                    .thenApply { it ?: if (access is Access.Conditional) throw policy.denied(read) else null }
+            else -> env.getDataLoader<UUID, Any>("entity.${f.typeName}")!!.load(if (proxy != null) proxy.hibernateLazyInitializer.identifier as UUID else ProxyIds.idOf(value)!!)
+                .thenApply { it ?: if (access is Access.Conditional) throw policy.denied(read) else null }
+        }
+    }
+
+    // ---- JSON values
+
+    private fun jsonFetchers(builder: graphql.schema.idl.RuntimeWiring.Builder, j: JsonDescriptor<*>) {
+        builder.typeOf(j.name) { t ->
+            for (field in j.fields) {
+                @Suppress("UNCHECKED_CAST")
+                val f = field as ApiField<Any>
+                t.dataFetcher(f.name, DataFetcher { env -> f.read(env.getSource()!!) })
+                f.refField?.let { t.dataFetcher(it, jsonReferenceFetcher(f)) }
             }
+        }
+    }
+
+    /** The entity behind an id in JSON, with the read right of that entity. A list is whole or refused, like any other. */
+    private fun jsonReferenceFetcher(f: ApiField<Any>) = DataFetcher<Any?> { env ->
+        val read = Perms.read(f.refTarget!!)
+        policy.requireGrant(read)
+        val loader = env.getDataLoader<UUID, Any>("entity.${f.refTarget}")!!
+        fun <T> checked(value: T, missing: Boolean): T = if (missing && policy.grant(read) is Access.Conditional) throw policy.denied(read) else value
+        when (val value = f.read(env.getSource()!!)) {
+            null -> null
+            is Collection<*> -> loader.loadMany(value.map { it as UUID }).thenApply { found -> checked(found.filterNotNull(), found.any { it == null }) }
+            else -> loader.load(value as UUID).thenApply { checked(it, it == null) }
         }
     }
 

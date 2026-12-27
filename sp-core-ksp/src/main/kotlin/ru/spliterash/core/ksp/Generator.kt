@@ -272,7 +272,7 @@ object Generator {
     }
 
     private fun apiField(f: FieldModel, owner: String) =
-        "$RT.ApiField<$owner>(\"${f.name}\", $RT.ApiKind.${f.type.kind.name}, \"${f.type.name}\", ${f.type.nullable}, ${f.type.list}, ${f.input}, ${f.restrictedRead}) { it.${f.name} }"
+        "$RT.ApiField<$owner>(\"${f.name}\", $RT.ApiKind.${f.type.kind.name}, \"${f.type.name}\", ${f.type.nullable}, ${f.type.list}, ${f.input}, ${f.restrictedRead}${f.refField?.let { ", \"${f.refTarget}\", \"$it\"" }.orEmpty()}) { it.${f.name} }"
 
     // ---- crud
 

@@ -76,6 +76,12 @@ class ApiRulesTest {
     fun `Input on a Transient property is rejected`() = fails(entity("@Input @Transient var cache: String = \"\""), "Thing.cache", "not persistent")
 
     @Test
+    fun `Filterable belongs on a JSON list of plain values`() {
+        fails(entity("@Filterable var other: String = \"\""), "Thing.other", "@Filterable belongs on a list")
+        fails(entity("@Filterable var boxes: List<Box> = emptyList()") + "\ndata class Box(val at: java.time.Instant)", "Thing.boxes", "@Filterable belongs on a list")
+    }
+
+    @Test
     fun `Connection outside a ManyToOne is rejected`() =
         fails(entity("@Connection(\"things\") @Input var other: String = \"\""), "Thing.other", "@Connection belongs on a @ManyToOne property")
 

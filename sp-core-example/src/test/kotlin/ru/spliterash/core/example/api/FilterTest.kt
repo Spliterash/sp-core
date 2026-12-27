@@ -51,6 +51,28 @@ class FilterTest : ApiTest() {
     }
 
     @Test
+    fun `has selects by an element of a JSON list`() {
+        seed {
+            val home = Warehouse().also { it.name = "main"; em.persist(it) }
+            fun parcel(code: String, vararg marks: Pair<String, String>) = em.persist(Parcel().also {
+                it.region = "EU"; it.code = code; it.label = code; it.barcode = code; it.warehouse = home
+                it.marks = marks.map { (key, value) -> ParcelMark(key, value) }
+            })
+            parcel("a", "kind" to "gift", "size" to "o'k \"big\"")
+            parcel("b", "kind" to "letter", "size" to "gift")
+            parcel("c")
+        }
+        fun codes(filter: String): List<Any?> {
+            val r = graphql.execute("{ parcels(filter: $filter, orderBy: [{ code: ASC }]) { nodes { code } } }")
+            assertThat(r.errors).describedAs(r.toString()).isEmpty()
+            return (r.get("parcels.nodes") as List<*>).map { (it as Map<*, *>)["code"] }
+        }
+        assertThat(codes("{ marks: { has: { key: \"kind\", value: \"gift\" } } }")).containsExactly("a")
+        assertThat(codes("{ marks: { has: { key: \"size\", value: \"o'k \\\"big\\\"\" } } }")).containsExactly("a")
+        assertThat(codes("{ not: { marks: { has: { key: \"kind\", value: \"gift\" } } } }")).containsExactly("b", "c")
+    }
+
+    @Test
     fun `isNull and the combinators`() {
         assertThat(titles("{ pack: { id: { isNull: true } } }")).hasSize(4)
         assertThat(titles("{ pack: { id: { isNull: false } } }")).isEmpty()

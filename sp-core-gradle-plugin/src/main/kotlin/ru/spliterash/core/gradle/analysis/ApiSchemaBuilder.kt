@@ -28,6 +28,8 @@ internal object ApiSchemaBuilder {
         model.json.forEach { claim(it.name, it.className) }
         val inputJson = inputReachable(model)
         model.json.filter { it.name in inputJson }.forEach { claim(inputTypeName(it.name), it.className) }
+        val filteredJson = model.entities.flatMap { it.fields }.filter { it.filterable }.map { it.type.name }.toSortedSet()
+        filteredJson.forEach { claim(listFilterName(it), "the filter by an element of a list of $it") }
         for (e in model.entities) {
             if ("DELETE" in e.mutations) claim("Delete${e.name}Input", "the delete input of ${e.className}")
             if (e.meta?.mutations == true) {
@@ -68,6 +70,7 @@ internal object ApiSchemaBuilder {
             if (e.meta == null) out.append(connectionTypes(e)).append(if (e.subscribe) eventType(e) else "").append(filterInput(e, model, model.entities.mapNotNull { it.meta?.takeIf { m -> m.holder == e.name } })).append(orderInput(e, model))
             else if (e.audited) out.append(historyType(e))
         }
+        for (name in filteredJson) out.append("input ${listFilterName(name)} {\n  has: ${inputTypeName(name)}\n}\n\n")
         out.append(filterExtensions(model))
         for (e in declared) out.append("input ${e.name}Filter {\n  eq: ${e.name}\n  in: [${e.name}!]\n  isNull: Boolean\n}\n\n")
         if (model.entities.any { it.audited }) out.append("enum RevisionKind {\n  CREATED\n  DELETED\n  UPDATED\n}\n\n")
@@ -240,9 +243,10 @@ internal object ApiSchemaBuilder {
 
     private fun jsonOutput(j: JsonM, model: ApiModel): String {
         if (j.poly) return "union ${j.name} = ${j.subtypes.joinToString(" | ") { s -> model.json.first { it.className == s.first }.name }}\n\n"
-        val b = StringBuilder("type ${j.name} {\n")
-        for (f in j.fields.sortedBy { it.name }) b.append("  ${f.name}: ${typeOut(f.type)}\n")
-        return b.append("}\n\n").toString()
+        val lines = j.fields.map { "${it.name}: ${typeOut(it.type)}" } +
+            // Nullable: the reader may have no right to the entity itself, and the history keeps ids of deleted ones.
+            j.fields.filter { it.refField != null }.map { "${it.refField}: " + if (it.type.list) "[${it.refTarget}!]" else it.refTarget }
+        return lines.sorted().joinToString("", "type ${j.name} {\n", "}\n\n") { "  $it\n" }
     }
 
     private fun jsonInput(j: JsonM, model: ApiModel): String {
@@ -266,6 +270,8 @@ internal object ApiSchemaBuilder {
 
     /** `FooInput` stays `FooInput`: a class named like an input does not become `FooInputInput`. */
     private fun inputTypeName(name: String) = if (name.endsWith("Input")) name else name + "Input"
+
+    private fun listFilterName(name: String) = name + "ListFilter"
 
     private fun holderIdOf(m: MetaM) = lower(m.holder) + "Id"
 
@@ -304,6 +310,7 @@ internal object ApiSchemaBuilder {
         }
         model.entities.filter { "CREATE" in it.mutations || "UPDATE" in it.mutations || it.meta?.mutations == true }.forEach { e -> e.fields.filter { it.input }.forEach { visit(it.type) } }
         model.entities.forEach { e -> e.extras.flatMap { it.fields }.forEach { visit(it.type) } }
+        model.entities.forEach { e -> e.fields.filter { it.filterable }.forEach { visit(it.type) } }
         // The object that is flattened into the input of an entity action has no input of its own, but its fields do.
         model.actions.forEach { a ->
             val flat = a.directInput.takeIf { a.entity != null }
@@ -353,8 +360,9 @@ internal object ApiSchemaBuilder {
     private fun filterInput(e: EntityM, model: ApiModel, metas: List<MetaM> = emptyList()): String {
         val b = StringBuilder("input ${e.name}Filter {\n  and: [${e.name}Filter!]\n  or: [${e.name}Filter!]\n  not: ${e.name}Filter\n")
         for (m in metas) b.append("  has${m.field.replaceFirstChar { it.uppercase() }}: Boolean\n")
-        for (f in filterable(e, model)) {
+        for (f in (filterable(e, model) + e.fields.filter { it.filterable }).sortedBy { it.name }) {
             val type = when (f.type.kind) {
+                "OBJECT" -> listFilterName(f.type.name)
                 "ENTITY" -> f.type.name + "Filter"
                 "ENUM" -> f.type.name + "Filter"
                 else -> (SCALARS[f.type.kind] ?: "String").let { if (it == "ID") "Id" else it } + "Filter"

@@ -59,7 +59,7 @@ internal class ApiModel(
                 val restrictedWrite = (m["restrictedWrite"] as? Boolean) ?: (restrictedRead && input)
                 return FieldM(
                     m.s("name"), type(m["type"] as Map<String, Any?>), input, m.b("required"), m.so("connection"), m.so("refTarget"),
-                    m.b("acyclic"), m.so("fk"), restrictedRead, restrictedWrite,
+                    m.b("acyclic"), m.so("fk"), restrictedRead, restrictedWrite, (m["filterable"] as? Boolean) ?: false, m.so("refField"),
                 )
             }
             fun extraField(m: Map<String, Any?>) = ExtraFieldM(

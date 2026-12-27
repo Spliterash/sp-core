@@ -93,6 +93,15 @@ class ReferencesTest : ApiTest() {
         assertThat(result.get("deleteRewardPack.references")).isEqualTo(listOf(mapOf("type" to "RewardPack", "field" to "content", "count" to 1)))
     }
 
+    @Test
+    fun `an id in json is also readable as the record it points to`() {
+        val inner = pack("inner")
+        val outer = pack("outer", listOf(inner))
+        val query = "query(\$id: ID!) { rewardPack(id: \$id) { content { ... on PackContent { packId pack { name content { __typename } } } } } }"
+        assertThat(graphql.execute(query, mapOf("id" to outer)).get("rewardPack.content.0"))
+            .isEqualTo(mapOf("packId" to inner, "pack" to mapOf("name" to "inner", "content" to emptyList<Any>())))
+    }
+
     private val whereUsed = "query(\$type: EntityType!, \$id: ID!) { whereUsed(type: \$type, id: \$id) { type field count ids } }"
 
     @Test

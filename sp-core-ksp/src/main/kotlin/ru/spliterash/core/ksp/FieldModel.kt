@@ -19,4 +19,8 @@ data class FieldModel(
     val restrictedRead: Boolean = false,
     /** Marked `@Restricted(READ_WRITE | WRITE)` together with `@Input`: writing the field requires `fields.<name>.write`. */
     val restrictedWrite: Boolean = false,
+    /** Marked `@Filterable`: a JSON list the filter input can look into. */
+    val filterable: Boolean = false,
+    /** The output field next to a [refTarget] id that gives the entity itself: `pack` for `packId`. */
+    val refField: String? = null,
 )

@@ -11,4 +11,6 @@ internal class FieldM(
     val fk: String?,
     val restrictedRead: Boolean,
     val restrictedWrite: Boolean = restrictedRead && input,
+    val filterable: Boolean = false,
+    val refField: String? = null,
 )
