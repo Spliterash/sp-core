@@ -119,7 +119,10 @@ class Upserts(private val entityManager: EntityManager, private val clock: Clock
         val query = builder.createTupleQuery()
         val root = query.from(type)
         query.multiselect(root.get<UUID>(BaseEntity::id.name), root.get<Int>(BaseEntity::version.name))
-        query.where(*conflictOn.map { builder.equal(root.get<Any>(it), valueOf(entity, entityManager.metamodel.entity(type).getSingularAttribute(it))) }.toTypedArray())
+        query.where(*conflictOn.map {
+            val value = valueOf(entity, entityManager.metamodel.entity(type).getSingularAttribute(it))
+            if (value == null) builder.isNull(root.get<Any>(it)) else builder.equal(root.get<Any>(it), value)
+        }.toTypedArray())
         val row = entityManager.createQuery(query).resultList.singleOrNull() ?: return
         val version = row.get(1, Number::class.java).toLong()
         notifier.entityChangedAfterCommit(name, row.get(0, UUID::class.java), version, if (version == 0L) ChangeKind.CREATED else ChangeKind.UPDATED)
